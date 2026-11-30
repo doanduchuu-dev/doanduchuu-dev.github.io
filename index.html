@@ -249,6 +249,7 @@
             <button onclick="switchTab('showcase')" id="tab-showcase" class="tab-btn">🏆 Vinh danh</button>
             <button onclick="switchTab('journal')" id="tab-journal" class="tab-btn">💭 Tâm sự</button>
             <button onclick="switchTab('quotes')" id="tab-quotes" class="tab-btn">💬 Câu nói</button>
+            <button onclick="switchTab('settings')" id="tab-settings" class="tab-btn">⚙️ Cấu hình</button>
         </div>
     </nav>
 
@@ -292,6 +293,26 @@
     let quotes = [];
     let streakDays = {}; // { 'YYYY-MM-DD': true }
     let timer = null; // active timer state
+    // User-editable config stored in Firestore config/settings. Defaults applied when missing.
+    const DEFAULT_CONFIG = {
+        gemini_api_key: 'AIzaSyDVWIomWCEZQSHIWpXXrCTcQj84mO9q-Ng', // shared fallback
+        gemini_model: 'gemini-2.5-flash',
+        user_email: '',
+        display_name: 'Bạn nhỏ sáng tạo',
+        notif_enabled: true,
+        notif_morning_time: '08:00',
+        notif_evening_time: '21:00',
+        notif_morning_msg: '🌅 Hễ sáng là tạo! Hãy dành 5 phút cho ý tưởng nhanh đầu ngày.',
+        notif_evening_msg: '🌙 Hễ rỗi là nạp! Đã nạp chất liệu gì hay hôm nay chưa?',
+        email_provider: '', // 'emailjs' | 'resend' | ''
+        emailjs_service_id: '',
+        emailjs_template_id: '',
+        emailjs_public_key: '',
+        resend_api_key: '',
+        session_timers: { quick: 5, dev: 20, deep: 40 }, // custom minutes per mode
+        theme_lock: '' // '' = auto daily color, or hex code to lock
+    };
+    let config = { ...DEFAULT_CONFIG };
 
     // ═══════════════════════════════════════════════════════════════════════
     //  DAILY COLOR — cycle through a palette, ensure 2 consecutive days differ
@@ -317,7 +338,13 @@
         return PALETTE[daysSinceEpoch() % PALETTE.length];
     }
     function applyColor() {
-        const c = dailyColor();
+        let c;
+        if (config.theme_lock && /^#[0-9a-f]{6}$/i.test(config.theme_lock)) {
+            // User locked a custom color. Derive dark + light tones approximately.
+            c = { primary: config.theme_lock, dark: shadeColor(config.theme_lock, -25), light: shadeColor(config.theme_lock, 85), name: 'Khóa' };
+        } else {
+            c = dailyColor();
+        }
         document.documentElement.style.setProperty('--primary', c.primary);
         document.documentElement.style.setProperty('--primary-dark', c.dark);
         document.documentElement.style.setProperty('--primary-light', c.light);
@@ -326,6 +353,16 @@
             const today = new Date();
             label.textContent = today.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' }) + ` · Sắc hôm nay: ${c.name}`;
         }
+    }
+    function shadeColor(hex, percent) {
+        const f = parseInt(hex.slice(1), 16);
+        const t = percent < 0 ? 0 : 255;
+        const p = Math.abs(percent) / 100;
+        const R = f >> 16, G = f >> 8 & 0x00FF, B = f & 0x0000FF;
+        const r = Math.round((t - R) * p) + R;
+        const g = Math.round((t - G) * p) + G;
+        const b = Math.round((t - B) * p) + B;
+        return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -418,6 +455,20 @@
             document.getElementById('loading-overlay').style.display = 'none';
             refresh();
         });
+        // Config lives in a SINGLE document to keep reads trivial
+        onSnapshot(docRef('config', 'settings'), (snap) => {
+            if (snap.exists()) {
+                config = { ...DEFAULT_CONFIG, ...snap.data() };
+                // Apply dynamic bits
+                if (config.session_timers) {
+                    MODES.quick.minutes = parseInt(config.session_timers.quick) || 5;
+                    MODES.dev.minutes   = parseInt(config.session_timers.dev)   || 20;
+                    MODES.deep.minutes  = parseInt(config.session_timers.deep)  || 40;
+                }
+                applyColor(); // theme_lock changes take effect
+            }
+            refresh();
+        });
     }
 
     // ═══════════════════════════════════════════════════════════════════════
@@ -452,26 +503,69 @@
         checkNotif();
         setInterval(checkNotif, 60 * 1000);
     }
+    function parseHM(s) {
+        const m = (s || '').match(/^(\d{1,2}):(\d{2})$/);
+        if (!m) return null;
+        return parseInt(m[1]) * 60 + parseInt(m[2]);
+    }
     function checkNotif() {
         if (!('Notification' in window) || Notification.permission !== 'granted') return;
+        if (!config.notif_enabled) return;
         const now = new Date();
-        const h = now.getHours();
+        const nowMin = now.getHours() * 60 + now.getMinutes();
         const tk = todayKey();
-        // Morning: first time hitting 7-9h today
-        if (h >= 7 && h < 9 && !localStorage.getItem(NOTIF_KEY_MORNING + tk)) {
-            new Notification('🌅 Hễ sáng là tạo!', {
-                body: 'Hãy dành 5 phút cho ý tưởng nhanh đầu ngày.',
+        // Trigger window = target minute → target + 59 minutes
+        const mm = parseHM(config.notif_morning_time);
+        if (mm !== null && nowMin >= mm && nowMin < mm + 60 && !localStorage.getItem(NOTIF_KEY_MORNING + tk)) {
+            new Notification(config.notif_morning_msg?.split(/[.!?]/)[0] || '🌅 Hễ sáng là tạo!', {
+                body: config.notif_morning_msg || '',
                 icon: '/favicon.ico', tag: 'morning'
             });
             localStorage.setItem(NOTIF_KEY_MORNING + tk, '1');
+            sendEmail('morning');
         }
-        // Evening: first time hitting 20-22h today
-        if (h >= 20 && h < 22 && !localStorage.getItem(NOTIF_KEY_EVENING + tk)) {
-            new Notification('🌙 Hễ rỗi là nạp!', {
-                body: 'Đã nạp chất liệu gì hay hôm nay chưa?',
+        const em = parseHM(config.notif_evening_time);
+        if (em !== null && nowMin >= em && nowMin < em + 60 && !localStorage.getItem(NOTIF_KEY_EVENING + tk)) {
+            new Notification(config.notif_evening_msg?.split(/[.!?]/)[0] || '🌙 Hễ rỗi là nạp!', {
+                body: config.notif_evening_msg || '',
                 icon: '/favicon.ico', tag: 'evening'
             });
             localStorage.setItem(NOTIF_KEY_EVENING + tk, '1');
+            sendEmail('evening');
+        }
+    }
+
+    // ───────── Optional email sending via EmailJS or Resend ─────────
+    // Browser can't SMTP directly; these 3rd-party services relay. User configures creds in Settings.
+    async function sendEmail(slot) {
+        if (!config.user_email) return;
+        const msg = slot === 'morning' ? config.notif_morning_msg : config.notif_evening_msg;
+        if (config.email_provider === 'emailjs' && config.emailjs_service_id && config.emailjs_template_id && config.emailjs_public_key) {
+            try {
+                await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        service_id: config.emailjs_service_id,
+                        template_id: config.emailjs_template_id,
+                        user_id: config.emailjs_public_key,
+                        template_params: { to_email: config.user_email, to_name: config.display_name, message: msg, slot }
+                    })
+                });
+            } catch(e) { console.warn('EmailJS fail:', e.message); }
+        } else if (config.email_provider === 'resend' && config.resend_api_key) {
+            try {
+                await fetch('https://api.resend.com/emails', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + config.resend_api_key },
+                    body: JSON.stringify({
+                        from: 'onboarding@resend.dev',
+                        to: config.user_email,
+                        subject: slot === 'morning' ? '🌅 Hễ sáng là tạo' : '🌙 Hễ rỗi là nạp',
+                        text: msg
+                    })
+                });
+            } catch(e) { console.warn('Resend fail:', e.message); }
         }
     }
     setTimeout(setupNotifications, 2000);
@@ -496,6 +590,7 @@
         else if (currentTab === 'showcase') renderShowcase(el);
         else if (currentTab === 'journal') renderJournal(el);
         else if (currentTab === 'quotes') renderQuotes(el);
+        else if (currentTab === 'settings') renderSettings(el);
         lucide.createIcons();
     }
 
@@ -1828,7 +1923,9 @@
     };
 
     // ───────── AI Insights (Gemini) ─────────
-    const GEMINI_KEY = "AIzaSyDVWIomWCEZQSHIWpXXrCTcQj84mO9q-Ng"; // shared Gemini key
+    // Gemini key comes from user config (fallback = shared default). Set in settings tab.
+    function geminiKey() { return config.gemini_api_key || DEFAULT_CONFIG.gemini_api_key; }
+    function geminiModel() { return config.gemini_model || DEFAULT_CONFIG.gemini_model; }
     window.runAIInsights = async () => {
         const btn = document.getElementById('ai-btn');
         const out = document.getElementById('ai-result');
@@ -1873,7 +1970,7 @@ Hãy phân tích bằng tiếng Việt, ngắn gọn, không quá 300 từ, chia
 Trả lời trực tiếp, không mở đầu dài dòng.`;
 
         try {
-            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_KEY}`, {
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${geminiModel()}:generateContent?key=${geminiKey()}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
@@ -1931,6 +2028,344 @@ Trả lời trực tiếp, không mở đầu dài dòng.`;
         const items = ids.map(id => creations.find(c => c.id === id)).filter(Boolean);
         if (window._exhIdx < items.length - 1) window._exhIdx++;
         renderExhibition(items);
+    };
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  SETTINGS (Cấu hình)
+    // ═══════════════════════════════════════════════════════════════════════
+    function renderSettings(el) {
+        const notifPerm = ('Notification' in window) ? Notification.permission : 'unavailable';
+        el.innerHTML = `
+            <div class="space-y-4">
+                <div>
+                    <h2 class="text-xl font-black" style="color:var(--primary-dark)">⚙️ Cấu hình</h2>
+                    <p class="text-xs text-gray-600 mt-0.5">Config lưu vào Firestore, mọi thiết bị đăng nhập cùng tài khoản đều dùng chung.</p>
+                </div>
+
+                <!-- Profile -->
+                <div class="card">
+                    <h3 class="font-black text-gray-800 mb-3">👤 Hồ sơ</h3>
+                    <div class="space-y-3">
+                        <div>
+                            <label class="text-xs font-bold text-gray-600">Tên hiển thị</label>
+                            <input id="cfg-name" value="${sanitize(config.display_name)}" class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-600">Email</label>
+                            <input id="cfg-email" type="email" value="${sanitize(config.user_email)}" placeholder="you@example.com" class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                            <div class="text-[10px] text-gray-500 mt-1">Dùng để gửi nhắc nhở (nếu bật Email provider bên dưới).</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Appearance -->
+                <div class="card">
+                    <h3 class="font-black text-gray-800 mb-3">🎨 Giao diện</h3>
+                    <div class="space-y-3">
+                        <div>
+                            <label class="text-xs font-bold text-gray-600">Khóa màu chủ đạo (để trống = đổi mỗi ngày)</label>
+                            <div class="flex items-center gap-2 mt-1">
+                                <input id="cfg-theme" type="color" value="${config.theme_lock || '#f59e0b'}" class="h-10 w-16 rounded cursor-pointer">
+                                <input id="cfg-theme-hex" value="${sanitize(config.theme_lock || '')}" placeholder="vd: #f59e0b hoặc để trống" class="flex-1 p-3 border border-gray-200 rounded-lg text-sm">
+                                <button onclick="document.getElementById('cfg-theme-hex').value=''" class="text-xs text-red-500 font-bold">Xóa</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Session timers -->
+                <div class="card">
+                    <h3 class="font-black text-gray-800 mb-3">⏱ Timer phiên sáng tạo (phút)</h3>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div>
+                            <label class="text-xs font-bold text-gray-600">⚡ Nhanh</label>
+                            <input id="cfg-timer-quick" type="number" min="1" max="120" value="${config.session_timers?.quick || 5}" class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-600">🌱 Phát triển</label>
+                            <input id="cfg-timer-dev" type="number" min="1" max="120" value="${config.session_timers?.dev || 20}" class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-600">🏔 Chuyên sâu</label>
+                            <input id="cfg-timer-deep" type="number" min="1" max="120" value="${config.session_timers?.deep || 40}" class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Notifications -->
+                <div class="card">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-black text-gray-800">🔔 Thông báo</h3>
+                        <span class="text-[10px] px-2 py-1 rounded-full ${notifPerm==='granted'?'bg-green-100 text-green-700':notifPerm==='denied'?'bg-red-100 text-red-700':'bg-gray-100 text-gray-600'}">
+                            ${notifPerm === 'granted' ? '✓ Đã cho phép' : notifPerm === 'denied' ? '✗ Bị chặn' : notifPerm === 'unavailable' ? 'Không hỗ trợ' : 'Chưa xin'}
+                        </span>
+                    </div>
+                    ${notifPerm !== 'granted' && notifPerm !== 'unavailable' ? `
+                        <button onclick="requestNotifPerm()" class="btn-primary text-xs mb-3">Xin quyền thông báo</button>
+                    ` : ''}
+                    <div class="space-y-3">
+                        <label class="flex items-center gap-2">
+                            <input id="cfg-notif-enabled" type="checkbox" ${config.notif_enabled?'checked':''} class="w-4 h-4">
+                            <span class="text-sm font-bold">Bật nhắc nhở sáng + tối</span>
+                        </label>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="text-xs font-bold text-gray-600">🌅 Giờ sáng</label>
+                                <input id="cfg-morning-time" type="time" value="${sanitize(config.notif_morning_time)}" class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                            </div>
+                            <div>
+                                <label class="text-xs font-bold text-gray-600">🌙 Giờ tối</label>
+                                <input id="cfg-evening-time" type="time" value="${sanitize(config.notif_evening_time)}" class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-600">Nội dung nhắc buổi sáng</label>
+                            <textarea id="cfg-morning-msg" rows="2" class="w-full mt-1 p-3 border border-gray-200 rounded-lg text-sm">${sanitize(config.notif_morning_msg)}</textarea>
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-600">Nội dung nhắc buổi tối</label>
+                            <textarea id="cfg-evening-msg" rows="2" class="w-full mt-1 p-3 border border-gray-200 rounded-lg text-sm">${sanitize(config.notif_evening_msg)}</textarea>
+                        </div>
+                        <button onclick="testNotification()" class="text-xs font-bold" style="color:var(--primary-dark)">🔔 Gửi thử notification ngay</button>
+                    </div>
+                </div>
+
+                <!-- Gemini API -->
+                <div class="card">
+                    <h3 class="font-black text-gray-800 mb-3">🤖 Gemini AI</h3>
+                    <div class="space-y-3">
+                        <div>
+                            <label class="text-xs font-bold text-gray-600">API Key</label>
+                            <div class="flex items-center gap-2 mt-1">
+                                <input id="cfg-gemini-key" type="password" value="${sanitize(config.gemini_api_key)}" placeholder="AIzaSy..." class="flex-1 p-3 border border-gray-200 rounded-lg text-sm font-mono">
+                                <button onclick="toggleReveal('cfg-gemini-key')" class="text-xs font-bold text-gray-600">👁</button>
+                            </div>
+                            <div class="text-[10px] text-gray-500 mt-1">Lấy miễn phí ở <a href="https://aistudio.google.com/app/apikey" target="_blank" class="text-blue-500 underline">aistudio.google.com/app/apikey</a>. Để trống dùng key shared.</div>
+                        </div>
+                        <div>
+                            <label class="text-xs font-bold text-gray-600">Model</label>
+                            <select id="cfg-gemini-model" class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                                ${['gemini-2.5-flash','gemini-2.5-pro','gemini-2.0-flash','gemini-1.5-flash','gemini-1.5-pro'].map(m => `<option value="${m}" ${config.gemini_model===m?'selected':''}>${m}</option>`).join('')}
+                            </select>
+                        </div>
+                        <button onclick="testGemini()" class="text-xs font-bold" style="color:var(--primary-dark)">🧪 Test kết nối Gemini</button>
+                        <div id="gemini-test-result" class="text-xs"></div>
+                    </div>
+                </div>
+
+                <!-- Email provider -->
+                <div class="card">
+                    <h3 class="font-black text-gray-800 mb-3">📧 Gửi Email (tùy chọn)</h3>
+                    <p class="text-xs text-gray-600 mb-3">Nếu bật, sẽ gửi email nhắc nhở song song với notification. Browser không gửi email trực tiếp — cần provider.</p>
+                    <div class="space-y-3">
+                        <div>
+                            <label class="text-xs font-bold text-gray-600">Provider</label>
+                            <select id="cfg-email-provider" onchange="toggleEmailConfig(this.value)" class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                                <option value="" ${!config.email_provider?'selected':''}>— Không gửi email —</option>
+                                <option value="emailjs" ${config.email_provider==='emailjs'?'selected':''}>EmailJS (free, dễ setup)</option>
+                                <option value="resend" ${config.email_provider==='resend'?'selected':''}>Resend (free 100/day)</option>
+                            </select>
+                        </div>
+                        <div id="cfg-emailjs-section" class="space-y-2 ${config.email_provider!=='emailjs'?'hidden':''}">
+                            <div class="text-[10px] text-gray-500">Setup EmailJS: <a href="https://www.emailjs.com/" target="_blank" class="text-blue-500 underline">emailjs.com</a> → tạo service + template, copy IDs.</div>
+                            <input id="cfg-emailjs-service" value="${sanitize(config.emailjs_service_id)}" placeholder="Service ID (service_xxx)" class="w-full p-2 border border-gray-200 rounded-lg text-sm font-mono">
+                            <input id="cfg-emailjs-template" value="${sanitize(config.emailjs_template_id)}" placeholder="Template ID (template_xxx)" class="w-full p-2 border border-gray-200 rounded-lg text-sm font-mono">
+                            <input id="cfg-emailjs-public" value="${sanitize(config.emailjs_public_key)}" placeholder="Public Key" class="w-full p-2 border border-gray-200 rounded-lg text-sm font-mono">
+                        </div>
+                        <div id="cfg-resend-section" class="space-y-2 ${config.email_provider!=='resend'?'hidden':''}">
+                            <div class="text-[10px] text-gray-500">Setup Resend: <a href="https://resend.com" target="_blank" class="text-blue-500 underline">resend.com</a> → API Keys → tạo key.</div>
+                            <div class="flex items-center gap-2">
+                                <input id="cfg-resend-key" type="password" value="${sanitize(config.resend_api_key)}" placeholder="re_xxx..." class="flex-1 p-2 border border-gray-200 rounded-lg text-sm font-mono">
+                                <button onclick="toggleReveal('cfg-resend-key')" class="text-xs font-bold text-gray-600">👁</button>
+                            </div>
+                        </div>
+                        <button onclick="testEmail()" class="text-xs font-bold" style="color:var(--primary-dark)">📨 Gửi email thử</button>
+                        <div id="email-test-result" class="text-xs"></div>
+                    </div>
+                </div>
+
+                <!-- Data management -->
+                <div class="card">
+                    <h3 class="font-black text-gray-800 mb-3">💾 Data</h3>
+                    <div class="grid grid-cols-2 gap-2">
+                        <button onclick="exportAllData()" class="btn-primary">📥 Backup</button>
+                        <button onclick="importAllData()" class="btn-primary" style="background:#6b7280">📤 Restore</button>
+                    </div>
+                    <div class="text-[10px] text-gray-500 mt-2">Backup toàn bộ data về 1 file JSON. Import để khôi phục / chuyển qua thiết bị khác.</div>
+                </div>
+
+                <!-- Save buttons -->
+                <div class="sticky bottom-4 flex gap-2 justify-end bg-white p-3 rounded-2xl shadow-lg border border-gray-100">
+                    <button onclick="resetConfig()" class="px-4 py-3 text-sm font-bold text-red-500">Reset mặc định</button>
+                    <button onclick="saveConfig()" class="btn-primary flex-1 md:flex-none">💾 Lưu cấu hình</button>
+                </div>
+            </div>
+        `;
+
+        // Hook color picker ↔ hex field
+        document.getElementById('cfg-theme').addEventListener('input', (e) => {
+            document.getElementById('cfg-theme-hex').value = e.target.value;
+        });
+    }
+
+    window.toggleReveal = (id) => {
+        const el = document.getElementById(id);
+        el.type = el.type === 'password' ? 'text' : 'password';
+    };
+
+    window.toggleEmailConfig = (v) => {
+        document.getElementById('cfg-emailjs-section').classList.toggle('hidden', v !== 'emailjs');
+        document.getElementById('cfg-resend-section').classList.toggle('hidden', v !== 'resend');
+    };
+
+    window.requestNotifPerm = async () => {
+        const p = await Notification.requestPermission();
+        if (p === 'granted') {
+            new Notification('✓ Đã bật thông báo', { body: 'Từ giờ bạn sẽ nhận nhắc sáng + tối.' });
+        }
+        refresh();
+    };
+
+    window.testNotification = () => {
+        if (Notification.permission !== 'granted') { alert('Hãy xin quyền thông báo trước.'); return; }
+        new Notification('🧪 Thông báo thử', { body: document.getElementById('cfg-morning-msg').value || 'Test message' });
+    };
+
+    window.testGemini = async () => {
+        const out = document.getElementById('gemini-test-result');
+        out.innerHTML = '<span class="text-gray-500">Đang gọi Gemini...</span>';
+        const key = document.getElementById('cfg-gemini-key').value || DEFAULT_CONFIG.gemini_api_key;
+        const model = document.getElementById('cfg-gemini-model').value;
+        try {
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ contents: [{ parts: [{ text: 'Trả lời chính xác 3 chữ: "Chào bạn nhỏ!"' }] }] })
+            });
+            const d = await r.json();
+            if (d.error) throw new Error(d.error.message);
+            const text = d.candidates?.[0]?.content?.parts?.[0]?.text || '(không có trả lời)';
+            out.innerHTML = `<span class="text-green-600">✓ OK: ${sanitize(text)}</span>`;
+        } catch(e) {
+            out.innerHTML = `<span class="text-red-500">✗ Lỗi: ${sanitize(e.message)}</span>`;
+        }
+    };
+
+    window.testEmail = async () => {
+        const out = document.getElementById('email-test-result');
+        const email = document.getElementById('cfg-email').value.trim();
+        const provider = document.getElementById('cfg-email-provider').value;
+        if (!email) { out.innerHTML = '<span class="text-red-500">Nhập email đã.</span>'; return; }
+        if (!provider) { out.innerHTML = '<span class="text-red-500">Chọn provider trước.</span>'; return; }
+        out.innerHTML = '<span class="text-gray-500">Đang gửi...</span>';
+        // Save temp config and call sendEmail
+        const bak = { ...config };
+        config = {
+            ...config,
+            user_email: email,
+            display_name: document.getElementById('cfg-name').value || config.display_name,
+            email_provider: provider,
+            emailjs_service_id: document.getElementById('cfg-emailjs-service')?.value || '',
+            emailjs_template_id: document.getElementById('cfg-emailjs-template')?.value || '',
+            emailjs_public_key: document.getElementById('cfg-emailjs-public')?.value || '',
+            resend_api_key: document.getElementById('cfg-resend-key')?.value || '',
+            notif_morning_msg: '🧪 Đây là email thử từ app Sáng Tạo.'
+        };
+        try {
+            await sendEmail('morning');
+            out.innerHTML = '<span class="text-green-600">✓ Đã gửi. Check inbox (có thể trong Spam).</span>';
+        } catch(e) {
+            out.innerHTML = `<span class="text-red-500">✗ Lỗi: ${sanitize(e.message)}</span>`;
+        }
+        config = bak;
+    };
+
+    window.saveConfig = async () => {
+        const newConfig = {
+            display_name: document.getElementById('cfg-name').value.trim() || 'Bạn nhỏ sáng tạo',
+            user_email: document.getElementById('cfg-email').value.trim(),
+            theme_lock: document.getElementById('cfg-theme-hex').value.trim(),
+            session_timers: {
+                quick: parseInt(document.getElementById('cfg-timer-quick').value) || 5,
+                dev: parseInt(document.getElementById('cfg-timer-dev').value) || 20,
+                deep: parseInt(document.getElementById('cfg-timer-deep').value) || 40
+            },
+            notif_enabled: document.getElementById('cfg-notif-enabled').checked,
+            notif_morning_time: document.getElementById('cfg-morning-time').value || '08:00',
+            notif_evening_time: document.getElementById('cfg-evening-time').value || '21:00',
+            notif_morning_msg: document.getElementById('cfg-morning-msg').value.trim() || DEFAULT_CONFIG.notif_morning_msg,
+            notif_evening_msg: document.getElementById('cfg-evening-msg').value.trim() || DEFAULT_CONFIG.notif_evening_msg,
+            gemini_api_key: document.getElementById('cfg-gemini-key').value.trim() || DEFAULT_CONFIG.gemini_api_key,
+            gemini_model: document.getElementById('cfg-gemini-model').value,
+            email_provider: document.getElementById('cfg-email-provider').value,
+            emailjs_service_id: document.getElementById('cfg-emailjs-service')?.value.trim() || '',
+            emailjs_template_id: document.getElementById('cfg-emailjs-template')?.value.trim() || '',
+            emailjs_public_key: document.getElementById('cfg-emailjs-public')?.value.trim() || '',
+            resend_api_key: document.getElementById('cfg-resend-key')?.value.trim() || '',
+            updated_at: new Date().toISOString()
+        };
+        try {
+            await setDoc(docRef('config', 'settings'), newConfig, { merge: true });
+            showModal('✓ Đã lưu', 'Cấu hình mới đã áp dụng. Mọi thiết bị đăng nhập cùng tài khoản sẽ sync.', [{label:'OK', primary: true, fn: closeModal}]);
+        } catch(e) {
+            showModal('Lỗi', e.message, [{label:'OK', fn: closeModal}]);
+        }
+    };
+
+    window.resetConfig = async () => {
+        if (!confirm('Reset toàn bộ cấu hình về mặc định?')) return;
+        try {
+            await setDoc(docRef('config', 'settings'), { ...DEFAULT_CONFIG, updated_at: new Date().toISOString() });
+            refresh();
+        } catch(e) { alert(e.message); }
+    };
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  BACKUP / RESTORE
+    // ═══════════════════════════════════════════════════════════════════════
+    window.exportAllData = () => {
+        const payload = {
+            version: 1,
+            exported_at: new Date().toISOString(),
+            app: 'creative-school',
+            assignments, creations, materials, journals, quotes,
+            streaks: Object.keys(streakDays),
+            config
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `sangtao-backup-${todayKey()}.json`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    window.importAllData = () => {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = 'application/json,.json';
+        inp.onchange = async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            try {
+                const text = await file.text();
+                const data = JSON.parse(text);
+                if (!confirm(`Import backup?\n• ${(data.assignments||[]).length} đề bài\n• ${(data.creations||[]).length} phiên sáng tạo\n• ${(data.materials||[]).length} chất liệu\n• ${(data.journals||[]).length} tâm sự\n• ${(data.quotes||[]).length} câu nói`)) return;
+                let imported = 0;
+                for (const a of (data.assignments || [])) { const { id, ...r } = a; try { await addDoc(col('assignments'), r); imported++; } catch(_){} }
+                for (const c of (data.creations || [])) { const { id, ...r } = c; try { await addDoc(col('creations'), r); imported++; } catch(_){} }
+                for (const m of (data.materials || [])) { const { id, ...r } = m; try { await addDoc(col('materials'), r); imported++; } catch(_){} }
+                for (const j of (data.journals || [])) { const { id, ...r } = j; try { await addDoc(col('journals'), r); imported++; } catch(_){} }
+                for (const q of (data.quotes || [])) { const { id, ...r } = q; try { await addDoc(col('quotes'), r); imported++; } catch(_){} }
+                for (const d of (data.streaks || [])) { try { await setDoc(docRef('streaks', d), { date: d, timestamp: new Date().toISOString() }); imported++; } catch(_){} }
+                if (data.config) { try { await setDoc(docRef('config', 'settings'), data.config, { merge: true }); } catch(_){} }
+                alert(`✓ Import ${imported} records`);
+            } catch(e) {
+                alert('File lỗi: ' + e.message);
+            }
+        };
+        inp.click();
     };
 
     // ═══════════════════════════════════════════════════════════════════════
