@@ -164,6 +164,31 @@
             max-height: 90vh; overflow-y: auto;
         }
 
+        /* Drawing canvas */
+        .draw-area {
+            position: relative;
+            background: white;
+            border: 1px solid #e5e7eb;
+            border-radius: 12px;
+            touch-action: none;
+            cursor: crosshair;
+            overflow: hidden;
+        }
+        .draw-area canvas { display: block; width: 100%; height: 100%; }
+        .brush-swatch {
+            width: 28px; height: 28px; border-radius: 50%;
+            border: 2px solid #e5e7eb; cursor: pointer;
+            transition: transform .15s;
+        }
+        .brush-swatch.active { border-color: #000; transform: scale(1.15); }
+
+        /* Media recorder UI */
+        .rec-indicator {
+            display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+            background: #ef4444; animation: pulse 1s infinite;
+        }
+        @keyframes pulse { 50% { opacity: 0.3; } }
+
         /* Mobile tweaks */
         @media (max-width: 640px) {
             .card { padding: 16px; border-radius: 16px; }
@@ -241,7 +266,14 @@
     import { getFirestore, collection, addDoc, updateDoc, deleteDoc, setDoc, getDoc, doc, onSnapshot, serverTimestamp, query, orderBy }
         from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-   
+    const firebaseConfig = {
+        apiKey: "AIzaSyBJLiVAa9Wk7UpnbgdxpElUyvR2JPCRHJs",
+        authDomain: "ai-chat-assistant-ace7e.firebaseapp.com",
+        projectId: "ai-chat-assistant-ace7e",
+        storageBucket: "ai-chat-assistant-ace7e.firebasestorage.app",
+        messagingSenderId: "953900555303",
+        appId: "1:953900555303:web:15dc353d3f7eea7dab8202"
+    };
     const APP_ID = 'creative_school';
 
     const app = initializeApp(firebaseConfig);
@@ -387,6 +419,62 @@
             refresh();
         });
     }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  NOTIFICATIONS (morning 7-9h + evening 20-22h)
+    //  Browser Notification API — không cần backend, không cần Service Worker.
+    //  Chỉ chạy khi tab đang mở hoặc vừa mở. Nếu tab đóng hẳn, sẽ miss.
+    //  Để receive khi tab đóng cần Service Worker + Push API (nâng cao sau).
+    // ═══════════════════════════════════════════════════════════════════════
+    const NOTIF_KEY_MORNING = 'notif_morning_';
+    const NOTIF_KEY_EVENING = 'notif_evening_';
+
+    async function setupNotifications() {
+        if (!('Notification' in window)) return;
+        // Ask once
+        const asked = localStorage.getItem('notif_asked');
+        if (!asked) {
+            // defer the ask until user has interacted once (needed in some browsers)
+            setTimeout(async () => {
+                try {
+                    const perm = await Notification.requestPermission();
+                    localStorage.setItem('notif_asked', '1');
+                    if (perm === 'granted') {
+                        new Notification('🌱 Chào mừng tới trường mầm non sáng tạo!', {
+                            body: 'Mình sẽ nhắc bạn mỗi sáng và tối nhé.',
+                            icon: '/favicon.ico'
+                        });
+                    }
+                } catch(_) {}
+            }, 5000);
+        }
+        // Check every minute
+        checkNotif();
+        setInterval(checkNotif, 60 * 1000);
+    }
+    function checkNotif() {
+        if (!('Notification' in window) || Notification.permission !== 'granted') return;
+        const now = new Date();
+        const h = now.getHours();
+        const tk = todayKey();
+        // Morning: first time hitting 7-9h today
+        if (h >= 7 && h < 9 && !localStorage.getItem(NOTIF_KEY_MORNING + tk)) {
+            new Notification('🌅 Hễ sáng là tạo!', {
+                body: 'Hãy dành 5 phút cho ý tưởng nhanh đầu ngày.',
+                icon: '/favicon.ico', tag: 'morning'
+            });
+            localStorage.setItem(NOTIF_KEY_MORNING + tk, '1');
+        }
+        // Evening: first time hitting 20-22h today
+        if (h >= 20 && h < 22 && !localStorage.getItem(NOTIF_KEY_EVENING + tk)) {
+            new Notification('🌙 Hễ rỗi là nạp!', {
+                body: 'Đã nạp chất liệu gì hay hôm nay chưa?',
+                icon: '/favicon.ico', tag: 'evening'
+            });
+            localStorage.setItem(NOTIF_KEY_EVENING + tk, '1');
+        }
+    }
+    setTimeout(setupNotifications, 2000);
 
     // ═══════════════════════════════════════════════════════════════════════
     //  NAVIGATION
@@ -817,8 +905,16 @@
                             </div>
                         </div>
 
-                        <!-- Rich editor -->
-                        <div>
+                        <!-- Media mode tabs -->
+                        <div class="flex gap-1 bg-gray-100 rounded-xl p-1">
+                            <button onclick="switchSessionMedia('write')" id="media-write" class="flex-1 py-2 rounded-lg text-xs font-bold bg-white shadow">✍️ Viết</button>
+                            <button onclick="switchSessionMedia('draw')" id="media-draw" class="flex-1 py-2 rounded-lg text-xs font-bold text-gray-500">🎨 Vẽ</button>
+                            <button onclick="switchSessionMedia('audio')" id="media-audio" class="flex-1 py-2 rounded-lg text-xs font-bold text-gray-500">🎙️ Ghi âm</button>
+                            <button onclick="switchSessionMedia('video')" id="media-video" class="flex-1 py-2 rounded-lg text-xs font-bold text-gray-500">🎥 Quay</button>
+                        </div>
+
+                        <!-- Write panel -->
+                        <div id="panel-write">
                             <div class="toolbar">
                                 <button type="button" class="tool-btn" onclick="fmt('bold')"><b>B</b></button>
                                 <button type="button" class="tool-btn" onclick="fmt('italic')"><i>I</i></button>
@@ -833,6 +929,58 @@
                                 <button type="button" class="tool-btn" onclick="caseLower()">aa</button>
                             </div>
                             <div id="c-editor" class="editor" contenteditable="true" data-placeholder="Gõ ý tưởng sáng tạo tại đây... Không cần hoàn hảo, chỉ cần tự do."></div>
+                        </div>
+
+                        <!-- Draw panel -->
+                        <div id="panel-draw" class="hidden space-y-2">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="text-xs font-bold text-gray-600">Màu:</span>
+                                ${['#000000','#ef4444','#f59e0b','#10b981','#3b82f6','#8b5cf6','#ec4899','#6b7280','#ffffff'].map(c => `<button type="button" onclick="setBrush('${c}')" data-color="${c}" class="brush-swatch ${c==='#000000'?'active':''}" style="background:${c}"></button>`).join('')}
+                                <span class="text-xs font-bold text-gray-600 ml-3">Nét:</span>
+                                <input type="range" id="brush-size" min="1" max="20" value="3" oninput="window._brushSize=parseInt(this.value)">
+                                <button onclick="clearDraw()" class="ml-auto text-xs font-bold text-red-500">🗑 Xóa hết</button>
+                                <button onclick="undoDraw()" class="text-xs font-bold text-gray-600">↶ Undo</button>
+                            </div>
+                            <div class="draw-area" style="height:320px" id="draw-wrap">
+                                <canvas id="draw-canvas"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- Audio panel -->
+                        <div id="panel-audio" class="hidden space-y-3">
+                            <div class="text-center p-6 bg-gray-50 rounded-xl">
+                                <div class="text-5xl mb-3">🎙️</div>
+                                <div id="audio-status" class="text-sm text-gray-600 mb-3">Nhấn nút để bắt đầu thu âm (tối đa 10 phút)</div>
+                                <div id="audio-timer" class="text-2xl font-black mb-3 hidden" style="color:var(--primary-dark)">00:00</div>
+                                <div class="flex gap-2 justify-center">
+                                    <button onclick="startRecord('audio')" id="audio-start" class="btn-primary">🔴 Bắt đầu thu</button>
+                                    <button onclick="stopRecord('audio')" id="audio-stop" class="btn-primary hidden" style="background:#ef4444"><span class="rec-indicator"></span> Dừng</button>
+                                </div>
+                                <audio id="audio-preview" controls class="mt-4 w-full hidden"></audio>
+                                <div id="audio-actions" class="hidden flex gap-2 justify-center mt-3">
+                                    <button onclick="downloadMedia('audio')" class="btn-primary" style="background:#10b981">💾 Tải file xuống</button>
+                                    <button onclick="clearMedia('audio')" class="text-xs text-red-500 font-bold">🗑 Xóa</button>
+                                </div>
+                                <p class="text-[10px] text-gray-500 mt-3">⚠️ File ghi âm sẽ không lưu lên Cloud. Tải về máy để giữ.</p>
+                            </div>
+                        </div>
+
+                        <!-- Video panel -->
+                        <div id="panel-video" class="hidden space-y-3">
+                            <div class="text-center p-4 bg-gray-50 rounded-xl">
+                                <div id="video-status" class="text-xs text-gray-600 mb-2">Nhấn nút để bắt đầu quay (tối đa 10 phút)</div>
+                                <div id="video-timer" class="text-xl font-black mb-2 hidden" style="color:var(--primary-dark)">00:00</div>
+                                <video id="video-live" class="w-full rounded-lg bg-black hidden" muted playsinline style="max-height:300px"></video>
+                                <video id="video-preview" class="w-full rounded-lg bg-black hidden mt-2" controls playsinline style="max-height:300px"></video>
+                                <div class="flex gap-2 justify-center mt-3">
+                                    <button onclick="startRecord('video')" id="video-start" class="btn-primary">🔴 Bắt đầu quay</button>
+                                    <button onclick="stopRecord('video')" id="video-stop" class="btn-primary hidden" style="background:#ef4444"><span class="rec-indicator"></span> Dừng</button>
+                                </div>
+                                <div id="video-actions" class="hidden flex gap-2 justify-center mt-3">
+                                    <button onclick="downloadMedia('video')" class="btn-primary" style="background:#10b981">💾 Tải xuống</button>
+                                    <button onclick="clearMedia('video')" class="text-xs text-red-500 font-bold">🗑 Xóa</button>
+                                </div>
+                            </div>
                         </div>
 
                         <div class="flex gap-2 justify-end pt-2">
@@ -952,22 +1100,33 @@
 
     window.endCreateSession = async () => {
         if (window._createTimerHandle) clearInterval(window._createTimerHandle);
+        // Stop any active recording silently
+        ['audio','video'].forEach(k => { if (window._recorders[k] && window._recorders[k].state === 'recording') window.stopRecord(k); });
         const st = window._createState;
-        const content = document.getElementById('c-editor').innerHTML;
+        const { text: content, drawingData } = getSessionAllContent();
         const assignId = document.getElementById('c-assign').value;
-        if (!stripHtml(content).trim()) {
-            alert('Phiên trống, hãy viết gì đó trước.'); return;
+        const hasAudio = !!window._recorderBlobs.audio;
+        const hasVideo = !!window._recorderBlobs.video;
+        if (!stripHtml(content).trim() && !drawingData && !hasAudio && !hasVideo) {
+            alert('Phiên trống. Hãy viết, vẽ, thu âm hoặc quay gì đó trước.'); return;
         }
+        // Warn about unsaved recordings
+        if ((hasAudio || hasVideo) && !confirm(`Bạn có ${hasAudio?'audio':''}${hasAudio&&hasVideo?' + ':''}${hasVideo?'video':''} chưa tải xuống. Firestore KHÔNG lưu file media. Tiếp tục lưu phiên (chỉ content text + vẽ)?`)) return;
         try {
-            const docRef_ = await addDoc(col('creations'), {
+            const payload = {
                 content,
                 mode: st.mode,
                 duration_sec: st.elapsed,
                 assignment_id: assignId || null,
+                has_drawing: !!drawingData,
+                has_audio: hasAudio,
+                has_video: hasVideo,
                 created_at: new Date().toISOString(),
                 reflections: null,
                 ratings: null
-            });
+            };
+            if (drawingData) payload.drawing = drawingData; // base64 PNG; typical < 100KB for simple sketch
+            const docRef_ = await addDoc(col('creations'), payload);
             // If assigned, update assignment to 'progress'
             if (assignId) {
                 const a = assignments.find(x => x.id === assignId);
@@ -981,6 +1140,213 @@
             alert('Lỗi lưu phiên: ' + e.message);
         }
     };
+
+    // ───────── Media tabs (write/draw/audio/video) inside session ─────────
+    window.switchSessionMedia = (mode) => {
+        ['write','draw','audio','video'].forEach(m => {
+            const btn = document.getElementById('media-'+m);
+            const panel = document.getElementById('panel-'+m);
+            if (!btn || !panel) return;
+            if (m === mode) {
+                btn.classList.add('bg-white','shadow'); btn.classList.remove('text-gray-500');
+                panel.classList.remove('hidden');
+            } else {
+                btn.classList.remove('bg-white','shadow'); btn.classList.add('text-gray-500');
+                panel.classList.add('hidden');
+            }
+        });
+        if (mode === 'draw') setupCanvas();
+    };
+
+    // ───────── Drawing canvas ─────────
+    window._brushColor = '#000000';
+    window._brushSize = 3;
+    window._drawHistory = [];
+    function setupCanvas() {
+        const canvas = document.getElementById('draw-canvas');
+        const wrap = document.getElementById('draw-wrap');
+        if (!canvas || !wrap || canvas._initialized) return;
+        canvas._initialized = true;
+        const resize = () => {
+            const rect = wrap.getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+            const ctx = canvas.getContext('2d');
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        };
+        resize();
+        new ResizeObserver(resize).observe(wrap);
+
+        const ctx = canvas.getContext('2d');
+        let drawing = false;
+        let last = null;
+
+        function getPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const p = e.touches ? e.touches[0] : e;
+            return { x: p.clientX - rect.left, y: p.clientY - rect.top };
+        }
+        function start(e) {
+            e.preventDefault();
+            drawing = true;
+            last = getPos(e);
+            // snapshot for undo
+            try { window._drawHistory.push(canvas.toDataURL()); if (window._drawHistory.length > 20) window._drawHistory.shift(); } catch(_){}
+        }
+        function move(e) {
+            if (!drawing) return;
+            e.preventDefault();
+            const p = getPos(e);
+            ctx.strokeStyle = window._brushColor;
+            ctx.lineWidth = window._brushSize;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            ctx.moveTo(last.x, last.y);
+            ctx.lineTo(p.x, p.y);
+            ctx.stroke();
+            last = p;
+        }
+        function end() { drawing = false; last = null; }
+
+        canvas.addEventListener('mousedown', start);
+        canvas.addEventListener('mousemove', move);
+        canvas.addEventListener('mouseup', end);
+        canvas.addEventListener('mouseleave', end);
+        canvas.addEventListener('touchstart', start, { passive: false });
+        canvas.addEventListener('touchmove', move, { passive: false });
+        canvas.addEventListener('touchend', end);
+    }
+    window.setBrush = (c) => {
+        window._brushColor = c;
+        document.querySelectorAll('.brush-swatch').forEach(b => b.classList.toggle('active', b.dataset.color === c));
+    };
+    window.clearDraw = () => {
+        if (!confirm('Xóa toàn bộ bản vẽ?')) return;
+        const canvas = document.getElementById('draw-canvas');
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = 'white';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        window._drawHistory = [];
+    };
+    window.undoDraw = () => {
+        if (!window._drawHistory.length) return;
+        const url = window._drawHistory.pop();
+        const canvas = document.getElementById('draw-canvas');
+        const ctx = canvas.getContext('2d');
+        const img = new Image();
+        img.onload = () => ctx.drawImage(img, 0, 0);
+        img.src = url;
+    };
+
+    // ───────── Media recorder (audio + video) ─────────
+    window._recorders = { audio: null, video: null };
+    window._recorderStreams = { audio: null, video: null };
+    window._recorderTimers = { audio: null, video: null };
+    window._recorderChunks = { audio: [], video: [] };
+    window._recorderBlobs = { audio: null, video: null };
+
+    window.startRecord = async (kind) => {
+        try {
+            const constraints = kind === 'audio'
+                ? { audio: true }
+                : { audio: true, video: { facingMode: 'user' } };
+            const stream = await navigator.mediaDevices.getUserMedia(constraints);
+            window._recorderStreams[kind] = stream;
+
+            if (kind === 'video') {
+                const live = document.getElementById('video-live');
+                live.srcObject = stream;
+                live.classList.remove('hidden');
+                await live.play();
+            }
+
+            window._recorderChunks[kind] = [];
+            const rec = new MediaRecorder(stream);
+            rec.ondataavailable = (e) => { if (e.data.size > 0) window._recorderChunks[kind].push(e.data); };
+            rec.onstop = () => {
+                const mime = kind === 'audio' ? 'audio/webm' : 'video/webm';
+                const blob = new Blob(window._recorderChunks[kind], { type: mime });
+                window._recorderBlobs[kind] = blob;
+                const url = URL.createObjectURL(blob);
+                const preview = document.getElementById(kind + '-preview');
+                preview.src = url;
+                preview.classList.remove('hidden');
+                if (kind === 'video') document.getElementById('video-live').classList.add('hidden');
+                document.getElementById(kind + '-actions').classList.remove('hidden');
+                document.getElementById(kind + '-status').textContent = '✅ Đã thu xong. Có thể tải về hoặc thu lại.';
+                stream.getTracks().forEach(t => t.stop());
+            };
+            rec.start();
+            window._recorders[kind] = rec;
+
+            document.getElementById(kind + '-start').classList.add('hidden');
+            document.getElementById(kind + '-stop').classList.remove('hidden');
+            document.getElementById(kind + '-timer').classList.remove('hidden');
+            document.getElementById(kind + '-status').innerHTML = '<span class="rec-indicator"></span> Đang thu...';
+
+            // Timer with 10-min hard limit
+            const start = Date.now();
+            window._recorderTimers[kind] = setInterval(() => {
+                const sec = Math.floor((Date.now() - start) / 1000);
+                const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+                const ss = String(sec % 60).padStart(2, '0');
+                document.getElementById(kind + '-timer').textContent = `${mm}:${ss}`;
+                if (sec >= 600) window.stopRecord(kind);
+            }, 250);
+        } catch(e) {
+            alert('Không thể mở ' + (kind === 'audio' ? 'micro' : 'camera') + ': ' + e.message);
+        }
+    };
+
+    window.stopRecord = (kind) => {
+        if (window._recorders[kind]) window._recorders[kind].stop();
+        if (window._recorderTimers[kind]) clearInterval(window._recorderTimers[kind]);
+        document.getElementById(kind + '-start').classList.remove('hidden');
+        document.getElementById(kind + '-stop').classList.add('hidden');
+    };
+
+    window.downloadMedia = (kind) => {
+        const blob = window._recorderBlobs[kind];
+        if (!blob) return;
+        const ext = kind === 'audio' ? 'webm' : 'webm';
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `sangtao-${kind}-${todayKey()}-${Date.now()}.${ext}`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    window.clearMedia = (kind) => {
+        window._recorderBlobs[kind] = null;
+        document.getElementById(kind + '-preview').classList.add('hidden');
+        document.getElementById(kind + '-actions').classList.add('hidden');
+        document.getElementById(kind + '-status').textContent = 'Sẵn sàng thu lại.';
+        document.getElementById(kind + '-timer').classList.add('hidden');
+    };
+
+    // ───────── Capture drawing into creation content when ending session ─────────
+    function getSessionAllContent() {
+        const text = document.getElementById('c-editor')?.innerHTML || '';
+        const canvas = document.getElementById('draw-canvas');
+        let drawingData = null;
+        if (canvas && window._drawHistory.length > 0 || hasDrawing(canvas)) {
+            drawingData = canvas.toDataURL('image/png');
+        }
+        return { text, drawingData };
+    }
+    function hasDrawing(canvas) {
+        if (!canvas) return false;
+        const ctx = canvas.getContext('2d');
+        const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        // check if any pixel is not pure white
+        for (let i = 0; i < d.length; i += 400) {
+            if (d[i] < 250 || d[i+1] < 250 || d[i+2] < 250) return true;
+        }
+        return false;
+    }
 
     // Reflection after session (không hỏi hay/dở ngay)
     window.openReflection = (creationId) => {
@@ -1062,7 +1428,9 @@
                         <button onclick="document.getElementById('modal-container').innerHTML=''" class="text-gray-400 text-2xl leading-none">×</button>
                     </div>
                     ${assign ? `<div class="mb-3 p-2 bg-gray-50 rounded-lg text-xs"><b>📋 Đề bài:</b> ${sanitize(assign.title)}</div>` : ''}
-                    <div class="p-3 bg-white border border-gray-100 rounded-lg mb-3 max-h-96 overflow-y-auto">${c.content || '<i class="text-gray-400">Trống</i>'}</div>
+                    ${c.content ? `<div class="p-3 bg-white border border-gray-100 rounded-lg mb-3 max-h-96 overflow-y-auto">${c.content}</div>` : ''}
+                    ${c.drawing ? `<div class="mb-3"><div class="text-xs font-bold text-gray-600 mb-1">🎨 Bản vẽ</div><img src="${c.drawing}" class="max-w-full rounded-lg border border-gray-100"></div>` : ''}
+                    ${(c.has_audio || c.has_video) ? `<div class="mb-3 p-2 bg-amber-50 text-xs text-amber-800 rounded-lg">⚠️ Phiên này có${c.has_audio?' 🎙️ audio':''}${c.has_audio&&c.has_video?' +':''}${c.has_video?' 🎥 video':''} đã thu nhưng chỉ lưu local (không upload Cloud).</div>` : ''}
                     ${c.reflections ? `
                         <div class="bg-yellow-50 rounded-lg p-3 mb-3 text-xs space-y-2">
                             <div class="font-bold text-yellow-900">🌟 Phản tư</div>
@@ -1383,9 +1751,143 @@
                         <div class="text-xs text-gray-600">${monthCreations.length} ý tưởng trong tháng, chạy qua từng slide.</div>
                     </div>
                 ` : ''}
+
+                <!-- Monthly material recap -->
+                ${(() => {
+                    const monthMats = materials.filter(m => new Date(m.created_at) >= monthStart);
+                    if (!monthMats.length) return '';
+                    return `
+                    <div class="card">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="font-black text-gray-800">📚 Recap chất liệu tháng</h3>
+                            <button onclick="openMaterialRecap()" class="btn-primary text-xs" style="background:#10b981">Xem slide</button>
+                        </div>
+                        <div class="text-xs text-gray-600">${monthMats.length} chất liệu đã nạp trong tháng.</div>
+                    </div>`;
+                })()}
+
+                <!-- AI insights -->
+                <div class="card" style="background:linear-gradient(135deg, #f3e8ff, white)">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-black text-gray-800">🤖 Phân tích AI</h3>
+                        <button onclick="runAIInsights()" id="ai-btn" class="btn-primary text-xs" style="background:#8b5cf6">Chạy phân tích</button>
+                    </div>
+                    <div class="text-xs text-gray-600 mb-3">AI (Gemini) sẽ nhìn tổng quát ý tưởng + chất liệu tháng này và gợi ý patterns, chủ đề nổi bật, hướng phát triển.</div>
+                    <div id="ai-result" class="text-sm text-gray-700 whitespace-pre-wrap"></div>
+                </div>
             </div>
         `;
     }
+
+    // ───────── Monthly material recap slide ─────────
+    window.openMaterialRecap = () => {
+        const now = new Date();
+        const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+        const items = materials.filter(m => new Date(m.created_at) >= monthStart && (m.learned || '').trim());
+        if (!items.length) { showModal('Chưa có', 'Chưa có chất liệu nào có câu trả lời "Học được" trong tháng.', [{label:'OK', fn: closeModal}]); return; }
+        window._matRecapIdx = 0;
+        renderMatRecap(items);
+    };
+    function renderMatRecap(items) {
+        const it = items[window._matRecapIdx];
+        const t = MAT_TYPES[it.type] || MAT_TYPES.text;
+        document.getElementById('modal-container').innerHTML = `
+            <div class="modal-overlay">
+                <div class="modal" style="max-width:720px">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-black text-lg" style="color:var(--primary-dark)">📚 Slide ${window._matRecapIdx+1}/${items.length}</h3>
+                        <button onclick="document.getElementById('modal-container').innerHTML=''" class="text-gray-400 text-2xl leading-none">×</button>
+                    </div>
+                    <div class="text-center mb-3">
+                        <div class="text-5xl mb-2">${t.emoji}</div>
+                        <div class="text-xs font-bold" style="color:${t.color}">${t.label}</div>
+                        <div class="text-lg font-black mt-1">${sanitize(it.title)}</div>
+                    </div>
+                    <div class="p-4 rounded-lg space-y-2 text-sm" style="background:#d1fae5">
+                        <div><b>💡 Điều đã học:</b></div>
+                        <div class="whitespace-pre-wrap">${sanitize(it.learned)}</div>
+                    </div>
+                    ${it.surprised ? `<div class="p-3 rounded-lg mt-2 text-sm" style="background:#fef3c7"><b>🪄 Bất ngờ:</b> ${sanitize(it.surprised)}</div>` : ''}
+                    <div class="flex items-center justify-between mt-4">
+                        <button onclick="matRecapPrev(${JSON.stringify(items.map(i=>i.id)).replace(/"/g,'&quot;')})" class="btn-primary" style="background:#9ca3af" ${window._matRecapIdx===0?'disabled':''}>← Trước</button>
+                        <div class="text-xs text-gray-500">${window._matRecapIdx+1}/${items.length}</div>
+                        <button onclick="matRecapNext(${JSON.stringify(items.map(i=>i.id)).replace(/"/g,'&quot;')})" class="btn-primary" ${window._matRecapIdx>=items.length-1?'disabled':''}>Tiếp →</button>
+                    </div>
+                </div>
+            </div>`;
+    }
+    window.matRecapPrev = (ids) => {
+        if (window._matRecapIdx > 0) window._matRecapIdx--;
+        const items = ids.map(id => materials.find(m => m.id === id)).filter(Boolean);
+        renderMatRecap(items);
+    };
+    window.matRecapNext = (ids) => {
+        const items = ids.map(id => materials.find(m => m.id === id)).filter(Boolean);
+        if (window._matRecapIdx < items.length - 1) window._matRecapIdx++;
+        renderMatRecap(items);
+    };
+
+    // ───────── AI Insights (Gemini) ─────────
+    const GEMINI_KEY = "AIzaSyDVWIomWCEZQSHIWpXXrCTcQj84mO9q-Ng"; // shared Gemini key
+    window.runAIInsights = async () => {
+        const btn = document.getElementById('ai-btn');
+        const out = document.getElementById('ai-result');
+        const now = new Date();
+        const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+        const monthCreations = creations.filter(c => new Date(c.created_at) >= monthStart);
+        const monthMats = materials.filter(m => new Date(m.created_at) >= monthStart);
+        if (!monthCreations.length && !monthMats.length) {
+            out.textContent = 'Chưa đủ dữ liệu trong tháng này. Hãy sáng tạo & nạp thêm rồi quay lại.';
+            return;
+        }
+        btn.disabled = true;
+        btn.innerHTML = '<span class="animate-pulse">AI đang nghĩ...</span>';
+        out.innerHTML = '<div class="animate-pulse">Đang phân tích...</div>';
+
+        // Build summary data for AI
+        const data = {
+            ideas: monthCreations.map(c => ({
+                mode: c.mode,
+                content: stripHtml(c.content || '').slice(0, 300),
+                rating: c.ratings ? (c.ratings.love || 0) + (c.ratings.unique || 0) + (c.ratings.feasible || 0) : 0,
+                new_thing: c.reflections?.new_thing || '',
+                surprise: c.reflections?.surprise || ''
+            })),
+            materials: monthMats.map(m => ({
+                type: m.type, topic: m.topic || '',
+                learned: m.learned || '', surprised: m.surprised || '', useFor: m.useFor || ''
+            }))
+        };
+
+        const prompt = `Bạn là huấn luyện viên sáng tạo. Dữ liệu tháng:
+\`\`\`json
+${JSON.stringify(data).slice(0, 15000)}
+\`\`\`
+
+Hãy phân tích bằng tiếng Việt, ngắn gọn, không quá 300 từ, chia 4 phần:
+1) 🎯 Chủ đề nổi bật — pattern xuất hiện nhiều trong ý tưởng và chất liệu
+2) 💎 Ý tưởng tiềm năng nhất — 1-2 idea đáng phát triển tiếp, giải thích vì sao
+3) 🌉 Kết nối bất ngờ — chỗ ý tưởng nào có thể kết hợp chất liệu nào
+4) ✨ Gợi ý sáng tạo cho tuần tới — 2-3 đề bài mới gợi lên từ data
+
+Trả lời trực tiếp, không mở đầu dài dòng.`;
+
+        try {
+            const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_KEY}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+            });
+            const d = await r.json();
+            if (d.error) throw new Error(d.error.message);
+            const text = d.candidates?.[0]?.content?.parts?.[0]?.text || '(không có kết quả)';
+            out.textContent = text;
+        } catch(e) {
+            out.innerHTML = `<div class="text-red-500">Lỗi AI: ${sanitize(e.message)}</div>`;
+        }
+        btn.disabled = false;
+        btn.textContent = 'Chạy lại';
+    };
 
     window.openExhibition = () => {
         const now = new Date();
