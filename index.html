@@ -2,251 +2,1685 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Firebase Sample — Notes</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Hễ sáng là tạo, hễ rỗi là nạp</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
     <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap');
+        :root {
+            --primary: #f59e0b;
+            --primary-dark: #d97706;
+            --primary-light: #fef3c7;
+        }
+        * { box-sizing: border-box; }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-            background: #0f1419;
-            color: #e6e6e6;
+            font-family: 'Nunito', sans-serif;
+            background: #fffaf0;
+            color: #2d2d2d;
             min-height: 100vh;
-            padding: 24px 16px;
+            overscroll-behavior-y: contain;
         }
-        .container { max-width: 640px; margin: 0 auto; }
-        header { margin-bottom: 24px; }
-        h1 { font-size: 24px; margin-bottom: 4px; }
-        .sub { color: #8b96a3; font-size: 13px; }
-        .status {
-            display: inline-flex; align-items: center; gap: 6px;
-            padding: 4px 10px; border-radius: 999px;
-            font-size: 11px; font-weight: 600;
-            background: #1e2730; color: #8b96a3;
-            margin-top: 8px;
+        .theme-tint { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+        .btn-primary {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 12px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: transform .15s, background .15s;
         }
-        .status.ok { background: #0e3620; color: #4ade80; }
-        .status.err { background: #3a1818; color: #f87171; }
-        .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+        .btn-primary:hover { background: var(--primary-dark); }
+        .btn-primary:active { transform: scale(0.97); }
 
         .card {
-            background: #1a222c;
-            border: 1px solid #2a3340;
+            background: white;
+            border-radius: 20px;
+            padding: 20px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.04);
+            border: 1px solid rgba(0,0,0,0.04);
+        }
+
+        .status-chip {
+            display: inline-flex; align-items: center; gap: 4px;
+            padding: 2px 8px; border-radius: 999px;
+            font-size: 10px; font-weight: 700;
+        }
+        .status-new { background: #fee2e2; color: #b91c1c; }
+        .status-progress { background: #fef3c7; color: #92400e; }
+        .status-done { background: #d1fae5; color: #065f46; }
+        .status-saved { background: #e0e7ff; color: #4338ca; }
+
+        .streak-heart {
+            position: relative; display: inline-flex;
+            align-items: center; justify-content: center;
+            width: 48px; height: 48px;
+        }
+        .streak-heart svg { filter: drop-shadow(0 2px 4px rgba(239,68,68,0.3)); }
+        .streak-num {
+            position: absolute; color: white;
+            font-weight: 900; font-size: 14px;
+            pointer-events: none;
+        }
+
+        /* Rich text editor */
+        .editor {
+            min-height: 200px;
+            background: white;
+            border: 1px solid rgba(0,0,0,0.08);
             border-radius: 12px;
             padding: 16px;
-            margin-top: 16px;
-        }
-
-        form { display: flex; gap: 8px; }
-        input {
-            flex: 1;
-            background: #0f1419;
-            border: 1px solid #2a3340;
-            color: #e6e6e6;
-            padding: 10px 14px;
-            border-radius: 8px;
-            font-size: 14px;
+            font-size: 15px;
+            line-height: 1.7;
             outline: none;
         }
-        input:focus { border-color: #3b82f6; }
-        button {
-            background: #3b82f6; color: white; border: none;
-            padding: 10px 18px; border-radius: 8px;
-            font-size: 14px; font-weight: 600; cursor: pointer;
+        .editor:focus { border-color: var(--primary); }
+        .editor:empty::before {
+            content: attr(data-placeholder);
+            color: #9ca3af;
+            pointer-events: none;
+        }
+        .toolbar {
+            display: flex; gap: 4px; flex-wrap: wrap;
+            padding: 8px; background: #f9fafb;
+            border-radius: 12px 12px 0 0;
+            border: 1px solid rgba(0,0,0,0.08);
+            border-bottom: none;
+        }
+        .tool-btn {
+            background: transparent; border: none;
+            padding: 6px 10px; border-radius: 6px;
+            cursor: pointer; color: #374151;
+            font-size: 13px; font-weight: 700;
             transition: background .15s;
         }
-        button:hover { background: #2563eb; }
-        button:disabled { opacity: .5; cursor: not-allowed; }
+        .tool-btn:hover { background: rgba(0,0,0,0.05); }
+        .tool-btn.active { background: var(--primary); color: white; }
 
-        .note {
-            display: flex; justify-content: space-between; align-items: center;
-            padding: 10px 14px;
-            background: #0f1419;
-            border: 1px solid #2a3340;
-            border-radius: 8px;
-            margin-bottom: 8px;
+        /* Tab nav */
+        .tab-btn {
+            padding: 12px 16px;
+            background: transparent;
+            border: none;
+            color: #6b7280;
+            font-weight: 700;
+            font-size: 14px;
+            cursor: pointer;
+            white-space: nowrap;
+            border-bottom: 3px solid transparent;
+            transition: all .15s;
         }
-        .note-text { flex: 1; font-size: 14px; }
-        .note-date { color: #5b6673; font-size: 11px; margin-top: 2px; }
-        .del {
-            background: transparent; color: #f87171;
-            padding: 4px 10px; font-size: 12px;
-        }
-        .del:hover { background: #3a1818; }
-
-        .empty {
-            text-align: center;
-            padding: 32px 16px;
-            color: #5b6673;
-            font-size: 13px;
+        .tab-btn.active {
+            color: var(--primary-dark);
+            border-bottom-color: var(--primary);
         }
 
-        code {
-            background: #0f1419;
-            border: 1px solid #2a3340;
-            padding: 2px 6px;
-            border-radius: 4px;
-            font-family: 'SF Mono', Monaco, monospace;
-            font-size: 11px;
-            color: #93c5fd;
+        /* Timer ring */
+        .timer-ring {
+            position: relative; width: 140px; height: 140px;
+            border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            background: conic-gradient(var(--primary) var(--pct, 0%), #f3f4f6 0);
+            margin: 0 auto;
         }
-        .info {
-            font-size: 11px; color: #5b6673;
-            margin-top: 12px; line-height: 1.6;
+        .timer-ring::before {
+            content: ''; position: absolute;
+            inset: 10px; border-radius: 50%;
+            background: white;
+        }
+        .timer-text {
+            position: relative;
+            font-size: 28px; font-weight: 900;
+            color: var(--primary-dark);
+        }
+
+        /* Scrollbar */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* Daily flower (for materials) */
+        @keyframes bloom {
+            0% { transform: scale(0) rotate(-45deg); opacity: 0; }
+            60% { transform: scale(1.2) rotate(10deg); opacity: 1; }
+            100% { transform: scale(1) rotate(0); opacity: 1; }
+        }
+        .flower { animation: bloom .6s ease-out; }
+
+        /* Modal */
+        .modal-overlay {
+            position: fixed; inset: 0;
+            background: rgba(0,0,0,0.5);
+            z-index: 100;
+            display: flex; align-items: center; justify-content: center;
+            padding: 16px;
+        }
+        .modal {
+            background: white;
+            border-radius: 20px;
+            padding: 24px;
+            max-width: 500px; width: 100%;
+            max-height: 90vh; overflow-y: auto;
+        }
+
+        /* Mobile tweaks */
+        @media (max-width: 640px) {
+            .card { padding: 16px; border-radius: 16px; }
+            .timer-ring { width: 120px; height: 120px; }
+            .timer-text { font-size: 24px; }
         }
     </style>
 </head>
 <body>
-    <div class="container">
-        <header>
-            <h1>📝 Firebase Sample — Notes</h1>
-            <p class="sub">Minimal persist example: anonymous auth + Firestore CRUD.</p>
-            <div id="status" class="status"><span class="dot"></span><span id="status-text">Đang kết nối...</span></div>
-        </header>
 
-        <div class="card">
-            <form id="add-form">
-                <input id="note-input" type="text" placeholder="Nhập ghi chú..." required maxlength="200">
-                <button type="submit" id="add-btn">Thêm</button>
-            </form>
-            <p class="info">
-                User ID (anonymous): <code id="uid">—</code><br>
-                Collection path: <code id="path">—</code>
-            </p>
-        </div>
+<div id="loading-overlay" style="position:fixed;inset:0;z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fffaf0;">
+    <div style="width:48px;height:48px;border:5px solid #fde68a;border-top-color:#f59e0b;border-radius:50%;animation:spin 1s linear infinite;"></div>
+    <p style="margin-top:16px;color:#92400e;font-weight:700;font-size:13px;">Đang vào trường...</p>
+    <style>@keyframes spin{to{transform:rotate(360deg)}}</style>
+</div>
 
-        <div class="card" id="notes-wrapper">
-            <div class="empty">Đang load notes...</div>
+<!-- Modal container -->
+<div id="modal-container"></div>
+
+<!-- App shell -->
+<div class="min-h-screen pb-24">
+    <!-- Top header -->
+    <header class="theme-tint px-4 py-4">
+        <div class="max-w-4xl mx-auto flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <div id="streak-container" class="streak-heart flex-shrink-0 cursor-pointer" onclick="openStreakModal()">
+                    <svg width="48" height="48" viewBox="0 0 24 24" fill="#ef4444">
+                        <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/>
+                    </svg>
+                    <span class="streak-num" id="streak-num">0</span>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="text-base md:text-xl font-black leading-tight truncate" style="color:var(--primary-dark)">
+                        Hễ sáng là tạo, hễ rỗi là nạp
+                    </h1>
+                    <p class="text-[10px] md:text-xs text-gray-600 mt-0.5" id="today-label"></p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 flex-shrink-0">
+                <button onclick="openSearchModal()" title="Kính lúp trường em" class="w-10 h-10 bg-white rounded-full flex items-center justify-center shadow-sm hover:bg-gray-50 transition">
+                    <i data-lucide="search" class="w-5 h-5" style="color:var(--primary-dark)"></i>
+                </button>
+                <button onclick="loveCreate()" id="love-btn" title="Tôi yêu sáng tạo (+1 streak)" class="h-10 px-3 bg-white rounded-full flex items-center gap-1.5 shadow-sm hover:bg-gray-50 transition">
+                    <span class="text-base">❤️</span>
+                    <span class="text-xs font-black hidden md:inline" style="color:var(--primary-dark)">Yêu</span>
+                </button>
+            </div>
         </div>
-    </div>
+    </header>
+
+    <!-- Tabs -->
+    <nav class="bg-white border-b border-gray-100 overflow-x-auto no-scrollbar sticky top-0 z-40">
+        <div class="max-w-4xl mx-auto flex gap-1 px-2">
+            <button onclick="switchTab('home')" id="tab-home" class="tab-btn active">🏡 Nhà</button>
+            <button onclick="switchTab('assign')" id="tab-assign" class="tab-btn">📋 Đề bài</button>
+            <button onclick="switchTab('create')" id="tab-create" class="tab-btn">🎨 Sáng tạo</button>
+            <button onclick="switchTab('materials')" id="tab-materials" class="tab-btn">📚 Chất liệu</button>
+            <button onclick="switchTab('showcase')" id="tab-showcase" class="tab-btn">🏆 Vinh danh</button>
+            <button onclick="switchTab('journal')" id="tab-journal" class="tab-btn">💭 Tâm sự</button>
+            <button onclick="switchTab('quotes')" id="tab-quotes" class="tab-btn">💬 Câu nói</button>
+        </div>
+    </nav>
+
+    <!-- Main content -->
+    <main id="app" class="max-w-4xl mx-auto px-4 py-6"></main>
+</div>
 
 <script type="module">
-    // ═════════════════════════════════════════════════════════════════════
-    //  MINIMAL FIREBASE SAMPLE
-    //  - Anonymous auth (uid persist via IndexedDB — works if origin stable)
-    //  - Firestore CRUD on collection: artifacts/sample/users/{uid}/notes
-    //  - Real-time sync via onSnapshot
-    // ═════════════════════════════════════════════════════════════════════
-
+    // ═══════════════════════════════════════════════════════════════════════
+    //  FIREBASE
+    // ═══════════════════════════════════════════════════════════════════════
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
     import { getAuth, signInAnonymously, onAuthStateChanged }
         from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import { getFirestore, collection, addDoc, deleteDoc, doc, onSnapshot, serverTimestamp, query, orderBy }
+    import { getFirestore, collection, addDoc, updateDoc, deleteDoc, setDoc, getDoc, doc, onSnapshot, serverTimestamp, query, orderBy }
         from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
-    // 1️⃣ Firebase config — thay bằng config của project bạn
-  // To-do
+    const firebaseConfig = {
+        apiKey: "AIzaSyBJLiVAa9Wk7UpnbgdxpElUyvR2JPCRHJs",
+        authDomain: "ai-chat-assistant-ace7e.firebaseapp.com",
+        projectId: "ai-chat-assistant-ace7e",
+        storageBucket: "ai-chat-assistant-ace7e.firebasestorage.app",
+        messagingSenderId: "953900555303",
+        appId: "1:953900555303:web:15dc353d3f7eea7dab8202"
+    };
+    const APP_ID = 'creative_school';
 
-    const APP_ID = 'sample'; // Namespace trong Firestore — thay đổi để tách data giữa các app
-
-    // 2️⃣ Init Firebase
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
     const db = getFirestore(app);
 
-    // 3️⃣ DOM refs
-    const statusEl = document.getElementById('status');
-    const statusText = document.getElementById('status-text');
-    const uidEl = document.getElementById('uid');
-    const pathEl = document.getElementById('path');
-    const form = document.getElementById('add-form');
-    const input = document.getElementById('note-input');
-    const addBtn = document.getElementById('add-btn');
-    const notesWrapper = document.getElementById('notes-wrapper');
-
+    // ═══════════════════════════════════════════════════════════════════════
+    //  STATE
+    // ═══════════════════════════════════════════════════════════════════════
     let user = null;
-    let notesRef = null;
+    let currentTab = 'home';
+    let assignments = [];
+    let creations = [];
+    let materials = [];
+    let journals = [];
+    let quotes = [];
+    let streakDays = {}; // { 'YYYY-MM-DD': true }
+    let timer = null; // active timer state
 
-    function setStatus(text, kind = '') {
-        statusText.textContent = text;
-        statusEl.className = 'status ' + kind;
+    // ═══════════════════════════════════════════════════════════════════════
+    //  DAILY COLOR — cycle through a palette, ensure 2 consecutive days differ
+    // ═══════════════════════════════════════════════════════════════════════
+    const PALETTE = [
+        { primary: '#f59e0b', dark: '#d97706', light: '#fef3c7', name: 'Nắng mai' },
+        { primary: '#ec4899', dark: '#be185d', light: '#fce7f3', name: 'Hoa hồng' },
+        { primary: '#8b5cf6', dark: '#6d28d9', light: '#ede9fe', name: 'Lavender' },
+        { primary: '#06b6d4', dark: '#0e7490', light: '#cffafe', name: 'Biển xanh' },
+        { primary: '#10b981', dark: '#047857', light: '#d1fae5', name: 'Lá non' },
+        { primary: '#ef4444', dark: '#b91c1c', light: '#fee2e2', name: 'Đỏ đam mê' },
+        { primary: '#0ea5e9', dark: '#0369a1', light: '#e0f2fe', name: 'Trời xanh' },
+        { primary: '#a855f7', dark: '#7e22ce', light: '#f3e8ff', name: 'Tím mộng mơ' },
+        { primary: '#f97316', dark: '#c2410c', light: '#ffedd5', name: 'Cam rực' },
+        { primary: '#14b8a6', dark: '#0f766e', light: '#ccfbf1', name: 'Ngọc bích' },
+    ];
+
+    function daysSinceEpoch() {
+        return Math.floor(Date.now() / 86400000);
+    }
+    function dailyColor() {
+        // Use day-of-epoch as index, guarantees consecutive differ
+        return PALETTE[daysSinceEpoch() % PALETTE.length];
+    }
+    function applyColor() {
+        const c = dailyColor();
+        document.documentElement.style.setProperty('--primary', c.primary);
+        document.documentElement.style.setProperty('--primary-dark', c.dark);
+        document.documentElement.style.setProperty('--primary-light', c.light);
+        const label = document.getElementById('today-label');
+        if (label) {
+            const today = new Date();
+            label.textContent = today.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' }) + ` · Sắc hôm nay: ${c.name}`;
+        }
     }
 
-    function escape(s) {
+    // ═══════════════════════════════════════════════════════════════════════
+    //  HELPERS
+    // ═══════════════════════════════════════════════════════════════════════
+    function todayKey() {
+        const d = new Date();
+        return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+    }
+    function dateKey(d) {
+        return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+    }
+    function sanitize(s) {
+        if (!s) return '';
         return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     }
-
-    // 4️⃣ Sign in anonymously → uid stable per browser+origin
-    (async () => {
-        try {
-            await signInAnonymously(auth);
-        } catch(e) {
-            setStatus('Auth failed: ' + e.message, 'err');
-            console.error(e);
+    function fmtDate(d) {
+        return new Date(d).toLocaleDateString('vi-VN', { day:'2-digit', month:'2-digit', year:'2-digit' });
+    }
+    function fmtDateTime(d) {
+        return new Date(d).toLocaleString('vi-VN', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+    }
+    function computeStreak() {
+        let n = 0;
+        const now = new Date();
+        for (let i = 0; i < 365; i++) {
+            const d = new Date(now); d.setDate(now.getDate() - i);
+            if (streakDays[dateKey(d)]) n++;
+            else if (i === 0) continue;  // today not yet checked, don't reset
+            else break;
         }
+        return n;
+    }
+    function updateStreakUI() {
+        const n = computeStreak();
+        const el = document.getElementById('streak-num');
+        if (el) el.textContent = n;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  SIGN IN + DATA SYNC
+    // ═══════════════════════════════════════════════════════════════════════
+    applyColor();
+    setInterval(applyColor, 60 * 60 * 1000); // re-check color hourly
+
+    (async () => {
+        try { await signInAnonymously(auth); }
+        catch(e) { console.error('Auth fail:', e); }
     })();
 
     onAuthStateChanged(auth, (u) => {
-        if (!u) {
-            setStatus('Not signed in', 'err');
+        if (!u) return;
+        user = u;
+        subAll();
+    });
+
+    function col(name) { return collection(db, 'artifacts', APP_ID, 'users', user.uid, name); }
+    function docRef(name, id) { return doc(db, 'artifacts', APP_ID, 'users', user.uid, name, id); }
+
+    function subAll() {
+        onSnapshot(col('assignments'), (snap) => {
+            assignments = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            assignments.sort((a,b) => new Date(b.created_at||0) - new Date(a.created_at||0));
+            refresh();
+        });
+        onSnapshot(col('creations'), (snap) => {
+            creations = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            creations.sort((a,b) => new Date(b.created_at||0) - new Date(a.created_at||0));
+            refresh();
+        });
+        onSnapshot(col('materials'), (snap) => {
+            materials = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            materials.sort((a,b) => new Date(b.created_at||0) - new Date(a.created_at||0));
+            refresh();
+        });
+        onSnapshot(col('journals'), (snap) => {
+            journals = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            journals.sort((a,b) => new Date(b.created_at||0) - new Date(a.created_at||0));
+            refresh();
+        });
+        onSnapshot(col('quotes'), (snap) => {
+            quotes = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            quotes.sort((a,b) => new Date(b.created_at||0) - new Date(a.created_at||0));
+            refresh();
+        });
+        onSnapshot(col('streaks'), (snap) => {
+            streakDays = {};
+            snap.docs.forEach(d => streakDays[d.id] = true);
+            updateStreakUI();
+            document.getElementById('loading-overlay').style.display = 'none';
+            refresh();
+        });
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  NAVIGATION
+    // ═══════════════════════════════════════════════════════════════════════
+    window.switchTab = (t) => {
+        currentTab = t;
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById('tab-' + t)?.classList.add('active');
+        refresh();
+    };
+
+    function refresh() {
+        const el = document.getElementById('app');
+        if (!el || !user) return;
+        if (currentTab === 'home') renderHome(el);
+        else if (currentTab === 'assign') renderAssign(el);
+        else if (currentTab === 'create') renderCreate(el);
+        else if (currentTab === 'materials') renderMaterials(el);
+        else if (currentTab === 'showcase') renderShowcase(el);
+        else if (currentTab === 'journal') renderJournal(el);
+        else if (currentTab === 'quotes') renderQuotes(el);
+        lucide.createIcons();
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  LOVE / STREAK
+    // ═══════════════════════════════════════════════════════════════════════
+    window.loveCreate = async () => {
+        const tk = todayKey();
+        if (streakDays[tk]) {
+            showModal('Đã yêu hôm nay 💗', `Hôm nay bạn đã bấm "Tôi yêu sáng tạo" rồi. Chuỗi hiện tại: ${computeStreak()} ngày.`, [{label:'Để mai yêu tiếp', fn: closeModal}]);
             return;
         }
-        user = u;
-        uidEl.textContent = u.uid.substring(0, 12) + '…';
-        pathEl.textContent = `artifacts/${APP_ID}/users/${u.uid.substring(0,8)}…/notes`;
-        setStatus('Connected', 'ok');
-
-        // 5️⃣ Setup notes collection ref + real-time listener
-        notesRef = collection(db, 'artifacts', APP_ID, 'users', u.uid, 'notes');
-        const q = query(notesRef, orderBy('created_at', 'desc'));
-        onSnapshot(q, (snap) => {
-            const notes = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-            renderNotes(notes);
-        }, (err) => {
-            setStatus('Firestore error: ' + err.message, 'err');
-            console.error(err);
-        });
-    });
-
-    // 6️⃣ Add note
-    form.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const text = input.value.trim();
-        if (!text || !notesRef) return;
-        addBtn.disabled = true;
         try {
-            await addDoc(notesRef, {
-                text,
-                created_at: serverTimestamp()
-            });
-            input.value = '';
-        } catch(err) {
-            alert('Thêm thất bại: ' + err.message);
-        } finally {
-            addBtn.disabled = false;
-            input.focus();
-        }
-    });
-
-    // 7️⃣ Delete note
-    window.deleteNote = async (id) => {
-        if (!notesRef) return;
-        if (!confirm('Xóa note này?')) return;
-        try {
-            await deleteDoc(doc(notesRef, id));
-        } catch(err) {
-            alert('Xóa thất bại: ' + err.message);
+            await setDoc(docRef('streaks', tk), { date: tk, timestamp: new Date().toISOString() });
+            showModal('🎉 +1 chuỗi!', `Chuỗi hiện tại: ${computeStreak()+1} ngày.\n\nTuyệt vời! Hôm nay bạn đã sáng tạo và nạp chất liệu.`, [{label:'Tiếp tục sáng tạo', fn: closeModal}]);
+        } catch(e) {
+            showModal('Lỗi', e.message, [{label:'OK', fn: closeModal}]);
         }
     };
 
-    // 8️⃣ Render list
-    function renderNotes(notes) {
-        if (!notes.length) {
-            notesWrapper.innerHTML = `<div class="empty">Chưa có note nào. Thêm note đầu tiên ↑</div>`;
-            return;
-        }
-        notesWrapper.innerHTML = notes.map(n => {
-            const date = n.created_at?.toDate?.().toLocaleString('vi-VN') || 'đang đồng bộ…';
-            return `
-                <div class="note">
-                    <div>
-                        <div class="note-text">${escape(n.text)}</div>
-                        <div class="note-date">${date}</div>
+    window.openStreakModal = () => {
+        const n = computeStreak();
+        const dates = Object.keys(streakDays).sort().reverse().slice(0, 30);
+        const list = dates.map(d => `<div class="flex items-center gap-2 py-1 text-sm"><span class="text-red-500">❤️</span> ${fmtDate(d)}</div>`).join('') || '<div class="text-gray-500 text-sm italic">Chưa có ngày nào.</div>';
+        showModal(`❤️ Chuỗi yêu sáng tạo: ${n} ngày`, '', [{label:'Đóng', fn: closeModal}],
+            `<div class="max-h-80 overflow-y-auto">${list}</div>`);
+    };
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  HOME TAB
+    // ═══════════════════════════════════════════════════════════════════════
+    function renderHome(el) {
+        const tk = todayKey();
+        const todayAssigns = assignments.filter(a => (a.created_at||'').startsWith(tk));
+        const todayCreates = creations.filter(c => (c.created_at||'').startsWith(tk));
+        const todayMats = materials.filter(m => (m.created_at||'').startsWith(tk));
+        const activeAssigns = assignments.filter(a => a.status === 'progress' || a.status === 'saved');
+        const lovedToday = !!streakDays[tk];
+
+        el.innerHTML = `
+            <div class="space-y-4">
+                <!-- Daily greeting -->
+                <div class="card" style="background:linear-gradient(135deg, var(--primary-light), transparent)">
+                    <div class="flex items-start gap-4">
+                        <div class="text-5xl md:text-6xl flex-shrink-0">🌱</div>
+                        <div class="flex-1 min-w-0">
+                            <h2 class="text-xl md:text-2xl font-black" style="color:var(--primary-dark)">Chào mừng tới trường!</h2>
+                            <p class="text-sm text-gray-700 mt-1">Hôm nay bạn muốn <b>sáng tạo gì mới</b> và <b>nạp chất liệu gì</b>?</p>
+                        </div>
                     </div>
-                    <button class="del" onclick="deleteNote('${n.id}')">Xóa</button>
                 </div>
-            `;
-        }).join('');
+
+                <!-- Today stats -->
+                <div class="grid grid-cols-3 gap-3">
+                    <div class="card text-center">
+                        <div class="text-3xl md:text-4xl font-black" style="color:var(--primary)">${todayAssigns.length}</div>
+                        <div class="text-[10px] md:text-xs text-gray-500 font-bold uppercase mt-1">Đề bài hôm nay</div>
+                    </div>
+                    <div class="card text-center">
+                        <div class="text-3xl md:text-4xl font-black" style="color:var(--primary)">${todayCreates.length}</div>
+                        <div class="text-[10px] md:text-xs text-gray-500 font-bold uppercase mt-1">Phiên sáng tạo</div>
+                    </div>
+                    <div class="card text-center">
+                        <div class="text-3xl md:text-4xl font-black" style="color:var(--primary)">${todayMats.length}</div>
+                        <div class="text-[10px] md:text-xs text-gray-500 font-bold uppercase mt-1">Chất liệu nạp</div>
+                    </div>
+                </div>
+
+                <!-- Quick actions -->
+                <div class="grid grid-cols-2 gap-3">
+                    <button onclick="openCreateSession()" class="card text-left hover:shadow-md transition" style="border:2px solid var(--primary)">
+                        <div class="text-3xl mb-2">🎨</div>
+                        <div class="font-black" style="color:var(--primary-dark)">Sáng tạo ngay</div>
+                        <div class="text-xs text-gray-500 mt-1">Vào phòng thỏa sức, có timer 5'/20'/40'</div>
+                    </button>
+                    <button onclick="switchTab('materials')" class="card text-left hover:shadow-md transition">
+                        <div class="text-3xl mb-2">📚</div>
+                        <div class="font-black text-gray-800">Nạp chất liệu</div>
+                        <div class="text-xs text-gray-500 mt-1">Đời sống, sách, video, text</div>
+                    </button>
+                </div>
+
+                <!-- Reminder to love -->
+                ${!lovedToday && (todayCreates.length > 0 || todayMats.length > 0) ? `
+                <div class="card" style="background:linear-gradient(135deg, #fee2e2, #fef3c7); border: 2px dashed #ef4444">
+                    <div class="flex items-center gap-3">
+                        <div class="text-4xl">❤️</div>
+                        <div class="flex-1 min-w-0">
+                            <div class="font-black text-red-800">Đừng quên yêu nhé!</div>
+                            <div class="text-xs text-gray-700 mt-0.5">Bấm "Tôi yêu sáng tạo" để +1 vào chuỗi hôm nay.</div>
+                        </div>
+                        <button onclick="loveCreate()" class="btn-primary flex-shrink-0" style="background:#ef4444">❤️ Yêu</button>
+                    </div>
+                </div>` : ''}
+
+                <!-- Active assignments -->
+                ${activeAssigns.length > 0 ? `
+                <div class="card">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-black text-gray-800">📋 Đề bài đang theo</h3>
+                        <button onclick="switchTab('assign')" class="text-xs font-bold" style="color:var(--primary-dark)">Tất cả →</button>
+                    </div>
+                    <div class="space-y-2">
+                        ${activeAssigns.slice(0,3).map(a => `
+                            <div class="flex items-center gap-2 p-2 rounded-lg hover:bg-gray-50 cursor-pointer" onclick="openAssignDetail('${a.id}')">
+                                ${statusChip(a.status)}
+                                <span class="flex-1 text-sm font-semibold text-gray-800 truncate">${sanitize(a.title)}</span>
+                                <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400"></i>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>` : ''}
+
+                <!-- Recent creations -->
+                ${creations.length > 0 ? `
+                <div class="card">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-black text-gray-800">🎨 Phiên sáng tạo gần nhất</h3>
+                        <button onclick="switchTab('create')" class="text-xs font-bold" style="color:var(--primary-dark)">Tất cả →</button>
+                    </div>
+                    <div class="space-y-2">
+                        ${creations.slice(0,3).map(c => `
+                            <div class="p-3 rounded-lg bg-gray-50 cursor-pointer hover:bg-gray-100" onclick="openCreationDetail('${c.id}')">
+                                <div class="flex items-center gap-2 mb-1 text-[10px] font-bold text-gray-500">
+                                    <span>${c.mode === 'quick' ? '⚡ Ý tưởng nhanh' : c.mode === 'dev' ? '🌱 Phát triển' : '🏔️ Chuyên sâu'}</span>
+                                    <span>·</span>
+                                    <span>${fmtDateTime(c.created_at)}</span>
+                                </div>
+                                <div class="text-sm text-gray-800 line-clamp-2">${sanitize(stripHtml(c.content || '')).slice(0,100)}${c.content && c.content.length > 100 ? '…' : ''}</div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>` : ''}
+            </div>
+        `;
     }
+
+    function stripHtml(s) {
+        const div = document.createElement('div');
+        div.innerHTML = s;
+        return div.textContent || div.innerText || '';
+    }
+    function statusChip(status) {
+        const m = {
+            'new':      {label:'Chưa bắt đầu', cls:'status-new'},
+            'progress': {label:'Đang phát triển', cls:'status-progress'},
+            'done':     {label:'Đã hoàn thành', cls:'status-done'},
+            'saved':    {label:'Tạm lưu', cls:'status-saved'}
+        };
+        const s = m[status] || m.new;
+        return `<span class="status-chip ${s.cls}">${s.label}</span>`;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  ASSIGNMENTS (Phòng Đề bài)
+    // ═══════════════════════════════════════════════════════════════════════
+    function renderAssign(el) {
+        const byStatus = {
+            new: assignments.filter(a => a.status === 'new' || !a.status),
+            progress: assignments.filter(a => a.status === 'progress'),
+            saved: assignments.filter(a => a.status === 'saved'),
+            done: assignments.filter(a => a.status === 'done')
+        };
+        el.innerHTML = `
+            <div class="space-y-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-xl font-black" style="color:var(--primary-dark)">📋 Phòng Đề bài</h2>
+                        <p class="text-xs text-gray-600 mt-0.5">${assignments.length} đề bài · Thêm mỗi khi có ý mới</p>
+                    </div>
+                    <button onclick="openAssignForm()" class="btn-primary flex items-center gap-2">
+                        <i data-lucide="plus" class="w-4 h-4"></i> Thêm
+                    </button>
+                </div>
+
+                ${['progress', 'saved', 'new', 'done'].map(s => {
+                    const items = byStatus[s];
+                    if (!items.length) return '';
+                    const titles = {progress:'🌱 Đang phát triển', saved:'📎 Tạm lưu', new:'🆕 Chưa bắt đầu', done:'✅ Đã hoàn thành'};
+                    return `
+                        <div class="card">
+                            <h3 class="font-black text-gray-800 mb-3">${titles[s]} <span class="text-sm text-gray-400">(${items.length})</span></h3>
+                            <div class="space-y-2">
+                                ${items.map(a => `
+                                    <div class="p-3 rounded-xl border border-gray-100 hover:bg-gray-50 transition cursor-pointer" onclick="openAssignDetail('${a.id}')">
+                                        <div class="flex items-start gap-2">
+                                            <div class="flex-1 min-w-0">
+                                                <div class="font-bold text-gray-900">${sanitize(a.title)}</div>
+                                                ${a.description ? `<div class="text-xs text-gray-600 mt-1 line-clamp-2">${sanitize(a.description)}</div>` : ''}
+                                                <div class="text-[10px] text-gray-400 mt-1">${fmtDate(a.created_at)}</div>
+                                            </div>
+                                            <i data-lucide="chevron-right" class="w-4 h-4 text-gray-400 flex-shrink-0 mt-0.5"></i>
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    `;
+                }).join('')}
+
+                ${assignments.length === 0 ? `
+                    <div class="card text-center py-12">
+                        <div class="text-5xl mb-3">📝</div>
+                        <p class="text-gray-500 mb-4">Chưa có đề bài nào. Thêm đề bài đầu tiên?</p>
+                        <button onclick="openAssignForm()" class="btn-primary">+ Thêm đề bài</button>
+                    </div>
+                ` : ''}
+            </div>
+        `;
+    }
+
+    window.openAssignForm = (id) => {
+        const a = id ? assignments.find(x => x.id === id) : null;
+        showModal(a ? '✏️ Sửa đề bài' : '📋 Thêm đề bài mới', '', [
+            {label:'Hủy', fn: closeModal},
+            {label: a ? 'Lưu' : 'Thêm', primary: true, fn: async () => {
+                const title = document.getElementById('a-title').value.trim();
+                const desc = document.getElementById('a-desc').value.trim();
+                const status = document.getElementById('a-status').value;
+                if (!title) { alert('Vui lòng nhập tên đề bài'); return; }
+                try {
+                    if (a) await updateDoc(docRef('assignments', a.id), { title, description: desc, status });
+                    else await addDoc(col('assignments'), { title, description: desc, status, created_at: new Date().toISOString() });
+                    closeModal();
+                } catch(e) { alert('Lỗi: ' + e.message); }
+            }}
+        ], `
+            <div class="space-y-3">
+                <div>
+                    <label class="text-xs font-bold text-gray-600">Tên đề bài *</label>
+                    <input id="a-title" value="${a ? sanitize(a.title) : ''}" placeholder="vd: Viết 1 bài hát về mưa" class="w-full mt-1 p-3 border border-gray-200 rounded-lg focus:outline-none focus:border-current" style="caret-color:var(--primary)">
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-gray-600">Mô tả (tùy chọn)</label>
+                    <textarea id="a-desc" rows="3" placeholder="Ý tưởng, ghi chú ban đầu..." class="w-full mt-1 p-3 border border-gray-200 rounded-lg focus:outline-none focus:border-current">${a ? sanitize(a.description || '') : ''}</textarea>
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-gray-600">Trạng thái</label>
+                    <select id="a-status" class="w-full mt-1 p-3 border border-gray-200 rounded-lg focus:outline-none">
+                        <option value="new" ${(!a || a.status==='new')?'selected':''}>🆕 Chưa bắt đầu</option>
+                        <option value="progress" ${a?.status==='progress'?'selected':''}>🌱 Đang phát triển</option>
+                        <option value="saved" ${a?.status==='saved'?'selected':''}>📎 Tạm lưu</option>
+                        <option value="done" ${a?.status==='done'?'selected':''}>✅ Đã hoàn thành</option>
+                    </select>
+                </div>
+            </div>
+        `);
+        setTimeout(() => document.getElementById('a-title')?.focus(), 100);
+    };
+
+    window.openAssignDetail = (id) => {
+        const a = assignments.find(x => x.id === id);
+        if (!a) return;
+        const related = creations.filter(c => c.assignment_id === id);
+        showModal(`📋 ${a.title}`, '', [
+            {label:'Xóa', fn: async () => {
+                if (!confirm('Xóa đề bài này?')) return;
+                await deleteDoc(docRef('assignments', id));
+                closeModal();
+            }},
+            {label:'Sửa', fn: () => { closeModal(); openAssignForm(id); }},
+            {label:'Sáng tạo ngay', primary: true, fn: () => { closeModal(); openCreateSession(id); }}
+        ], `
+            <div class="space-y-3">
+                ${statusChip(a.status || 'new')}
+                ${a.description ? `<div class="p-3 bg-gray-50 rounded-lg text-sm text-gray-700 whitespace-pre-wrap">${sanitize(a.description)}</div>` : ''}
+                <div class="text-xs text-gray-500">Thêm: ${fmtDateTime(a.created_at)}</div>
+                ${related.length ? `
+                    <div class="border-t pt-3 mt-3">
+                        <div class="text-xs font-bold text-gray-700 mb-2">🎨 ${related.length} phiên sáng tạo</div>
+                        ${related.slice(0,5).map(c => `<div class="text-xs text-gray-600 py-1">· ${c.mode} · ${fmtDateTime(c.created_at)}</div>`).join('')}
+                    </div>
+                ` : ''}
+            </div>
+        `);
+    };
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  CREATE (Phòng Thỏa sức sáng tạo)
+    // ═══════════════════════════════════════════════════════════════════════
+    const MODES = {
+        quick: { label: 'Ý tưởng nhanh', emoji: '⚡', minutes: 5 },
+        dev:   { label: 'Phát triển ý tưởng', emoji: '🌱', minutes: 20 },
+        deep:  { label: 'Sáng tạo chuyên sâu', emoji: '🏔️', minutes: 40 }
+    };
+
+    function renderCreate(el) {
+        const byDate = {};
+        creations.forEach(c => {
+            const k = (c.created_at || '').slice(0,10);
+            if (!byDate[k]) byDate[k] = [];
+            byDate[k].push(c);
+        });
+        const dates = Object.keys(byDate).sort().reverse();
+
+        el.innerHTML = `
+            <div class="space-y-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-xl font-black" style="color:var(--primary-dark)">🎨 Phòng Thỏa sức sáng tạo</h2>
+                        <p class="text-xs text-gray-600 mt-0.5">Nhật kí sáng tạo · ${creations.length} phiên</p>
+                    </div>
+                    <button onclick="openCreateSession()" class="btn-primary flex items-center gap-2">
+                        <i data-lucide="plus" class="w-4 h-4"></i> Bắt đầu
+                    </button>
+                </div>
+
+                <!-- Mode cards -->
+                <div class="grid grid-cols-3 gap-2 md:gap-3">
+                    ${Object.entries(MODES).map(([k, m]) => `
+                        <button onclick="openCreateSession(null, '${k}')" class="card hover:shadow-md transition text-left">
+                            <div class="text-3xl md:text-4xl mb-1">${m.emoji}</div>
+                            <div class="font-black text-sm md:text-base" style="color:var(--primary-dark)">${m.label}</div>
+                            <div class="text-xs text-gray-500 mt-0.5">${m.minutes} phút</div>
+                        </button>
+                    `).join('')}
+                </div>
+
+                ${dates.length === 0 ? `
+                    <div class="card text-center py-12">
+                        <div class="text-5xl mb-3">🎨</div>
+                        <p class="text-gray-500 mb-4">Chưa có phiên sáng tạo nào.</p>
+                        <button onclick="openCreateSession()" class="btn-primary">Bắt đầu phiên đầu tiên</button>
+                    </div>
+                ` : dates.map(d => `
+                    <div class="card">
+                        <h3 class="font-black text-gray-800 mb-3">${fmtDate(d)} <span class="text-sm text-gray-400">(${byDate[d].length})</span></h3>
+                        <div class="space-y-2">
+                            ${byDate[d].map(c => renderCreationItem(c)).join('')}
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+        `;
+    }
+
+    function renderCreationItem(c) {
+        const m = MODES[c.mode] || MODES.quick;
+        const assign = assignments.find(a => a.id === c.assignment_id);
+        return `
+            <div class="p-3 rounded-xl border border-gray-100 hover:bg-gray-50 cursor-pointer" onclick="openCreationDetail('${c.id}')">
+                <div class="flex items-center gap-2 text-[10px] font-bold text-gray-500 mb-1">
+                    <span>${m.emoji} ${m.label}</span>
+                    <span>·</span>
+                    <span>${new Date(c.created_at).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})}</span>
+                    ${c.duration_sec ? `<span>· ⏱ ${Math.round(c.duration_sec/60)}'</span>` : ''}
+                </div>
+                ${assign ? `<div class="text-[10px] font-bold mb-1" style="color:var(--primary)">📋 ${sanitize(assign.title)}</div>` : ''}
+                <div class="text-sm text-gray-800 line-clamp-2">${sanitize(stripHtml(c.content || '')).slice(0,150) || '<i>(trống)</i>'}</div>
+                ${c.ratings ? `<div class="text-xs mt-1">${renderStars(c.ratings.love)} <span class="text-gray-400">· yêu thích</span></div>` : ''}
+            </div>
+        `;
+    }
+
+    function renderStars(n) {
+        n = n || 0;
+        return [1,2,3,4,5].map(i => i <= n ? '⭐' : '☆').join('');
+    }
+
+    // Create session modal with rich editor + timer
+    window.openCreateSession = (assignId, mode = 'quick') => {
+        const m = MODES[mode];
+        const assign = assignId ? assignments.find(a => a.id === assignId) : null;
+        const assignOptions = assignments
+            .filter(a => a.status !== 'done')
+            .map(a => `<option value="${a.id}" ${assign && assign.id === a.id ? 'selected' : ''}>${sanitize(a.title)}</option>`)
+            .join('');
+
+        document.getElementById('modal-container').innerHTML = `
+            <div class="modal-overlay" id="create-overlay">
+                <div class="modal" style="max-width:720px">
+                    <div class="flex items-center justify-between mb-3">
+                        <div>
+                            <h3 class="font-black text-lg" style="color:var(--primary-dark)">
+                                ${m.emoji} ${m.label}
+                            </h3>
+                            <div class="text-xs text-gray-600">Timer ${m.minutes} phút · Hết giờ vẫn có thể tiếp tục</div>
+                        </div>
+                        <button onclick="closeCreateSession()" class="text-gray-400 hover:text-gray-700 text-2xl leading-none">×</button>
+                    </div>
+
+                    <div class="space-y-3">
+                        <!-- Mode & assignment pickers -->
+                        <div class="flex gap-2 flex-wrap">
+                            ${Object.entries(MODES).map(([k, mm]) => `
+                                <button onclick="switchCreateMode('${k}')" id="cm-${k}" class="px-3 py-1.5 rounded-full text-xs font-bold ${k===mode?'text-white':'bg-gray-100 text-gray-600'}" ${k===mode?`style="background:var(--primary)"`:''}>${mm.emoji} ${mm.minutes}'</button>
+                            `).join('')}
+                        </div>
+
+                        <div>
+                            <label class="text-xs font-bold text-gray-600">Đề bài (tùy chọn)</label>
+                            <select id="c-assign" class="w-full mt-1 p-2 text-sm border border-gray-200 rounded-lg">
+                                <option value="">— Tự do sáng tạo —</option>
+                                ${assignOptions}
+                            </select>
+                        </div>
+
+                        <!-- Timer ring -->
+                        <div class="text-center py-2">
+                            <div class="timer-ring" id="timer-ring" style="--pct:0%">
+                                <div class="timer-text" id="timer-text">${String(m.minutes).padStart(2,'0')}:00</div>
+                            </div>
+                            <div class="mt-3 flex gap-2 justify-center">
+                                <button onclick="startTimer()" id="timer-start" class="btn-primary">▶️ Bắt đầu</button>
+                                <button onclick="pauseTimer()" id="timer-pause" class="btn-primary hidden" style="background:#6b7280">⏸ Tạm dừng</button>
+                                <button onclick="resetTimer()" class="btn-primary" style="background:#9ca3af">↺ Đặt lại</button>
+                            </div>
+                        </div>
+
+                        <!-- Rich editor -->
+                        <div>
+                            <div class="toolbar">
+                                <button type="button" class="tool-btn" onclick="fmt('bold')"><b>B</b></button>
+                                <button type="button" class="tool-btn" onclick="fmt('italic')"><i>I</i></button>
+                                <button type="button" class="tool-btn" onclick="fmt('underline')"><u>U</u></button>
+                                <button type="button" class="tool-btn" onclick="fmtColor('#ef4444')">🔴</button>
+                                <button type="button" class="tool-btn" onclick="fmtColor('#3b82f6')">🔵</button>
+                                <button type="button" class="tool-btn" onclick="fmtColor('#10b981')">🟢</button>
+                                <button type="button" class="tool-btn" onclick="fmtColor('#000')">⚫</button>
+                                <button type="button" class="tool-btn" onclick="fmtHl('#fef08a')">✨HL</button>
+                                <button type="button" class="tool-btn" onclick="fmt('removeFormat')">✖</button>
+                                <button type="button" class="tool-btn" onclick="caseUpper()">AA</button>
+                                <button type="button" class="tool-btn" onclick="caseLower()">aa</button>
+                            </div>
+                            <div id="c-editor" class="editor" contenteditable="true" data-placeholder="Gõ ý tưởng sáng tạo tại đây... Không cần hoàn hảo, chỉ cần tự do."></div>
+                        </div>
+
+                        <div class="flex gap-2 justify-end pt-2">
+                            <button onclick="closeCreateSession()" class="px-4 py-2 text-sm font-bold text-gray-600">Hủy</button>
+                            <button onclick="endCreateSession()" class="btn-primary">✅ Kết thúc phiên</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+        window._createState = { mode, assignId: assignId || '', startedAt: null, elapsed: 0, paused: true };
+        window._createTimerHandle = null;
+    };
+
+    window.switchCreateMode = (mode) => {
+        window._createState.mode = mode;
+        Object.keys(MODES).forEach(k => {
+            const btn = document.getElementById('cm-'+k);
+            if (!btn) return;
+            if (k === mode) { btn.classList.add('text-white'); btn.classList.remove('bg-gray-100','text-gray-600'); btn.style.background = 'var(--primary)'; }
+            else { btn.classList.remove('text-white'); btn.classList.add('bg-gray-100','text-gray-600'); btn.style.background = ''; }
+        });
+        resetTimer();
+    };
+
+    window.startTimer = () => {
+        const st = window._createState;
+        if (!st) return;
+        if (!st.startedAt) st.startedAt = Date.now() - st.elapsed * 1000;
+        else st.startedAt = Date.now() - st.elapsed * 1000;
+        st.paused = false;
+        document.getElementById('timer-start').classList.add('hidden');
+        document.getElementById('timer-pause').classList.remove('hidden');
+        if (window._createTimerHandle) clearInterval(window._createTimerHandle);
+        window._createTimerHandle = setInterval(tickTimer, 250);
+    };
+    window.pauseTimer = () => {
+        const st = window._createState;
+        if (!st) return;
+        st.paused = true;
+        st.elapsed = Math.floor((Date.now() - st.startedAt) / 1000);
+        if (window._createTimerHandle) clearInterval(window._createTimerHandle);
+        document.getElementById('timer-start').classList.remove('hidden');
+        document.getElementById('timer-pause').classList.add('hidden');
+    };
+    window.resetTimer = () => {
+        const st = window._createState;
+        if (!st) return;
+        st.startedAt = null;
+        st.elapsed = 0;
+        st.paused = true;
+        if (window._createTimerHandle) clearInterval(window._createTimerHandle);
+        document.getElementById('timer-start').classList.remove('hidden');
+        document.getElementById('timer-pause').classList.add('hidden');
+        updateTimerUI(0);
+    };
+    function tickTimer() {
+        const st = window._createState;
+        if (!st || st.paused) return;
+        const elapsed = Math.floor((Date.now() - st.startedAt) / 1000);
+        st.elapsed = elapsed;
+        updateTimerUI(elapsed);
+    }
+    function updateTimerUI(elapsed) {
+        const st = window._createState;
+        if (!st) return;
+        const total = MODES[st.mode].minutes * 60;
+        const remain = Math.max(0, total - elapsed);
+        const overtime = Math.max(0, elapsed - total);
+        const pct = Math.min(100, (elapsed / total) * 100);
+        const ring = document.getElementById('timer-ring');
+        const text = document.getElementById('timer-text');
+        if (ring) ring.style.setProperty('--pct', pct + '%');
+        if (text) {
+            if (remain > 0) {
+                text.textContent = `${String(Math.floor(remain/60)).padStart(2,'0')}:${String(remain%60).padStart(2,'0')}`;
+                text.style.color = '';
+            } else {
+                text.textContent = `+${String(Math.floor(overtime/60)).padStart(2,'0')}:${String(overtime%60).padStart(2,'0')}`;
+                text.style.color = '#ef4444';
+                if (overtime === 0 || (elapsed === total && !window._timerBeeped)) {
+                    window._timerBeeped = true;
+                    try { new Audio('data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAA=').play(); } catch(e){}
+                }
+            }
+        }
+    }
+
+    // Formatting
+    window.fmt = (cmd) => document.execCommand(cmd, false, null);
+    window.fmtColor = (c) => document.execCommand('foreColor', false, c);
+    window.fmtHl = (c) => document.execCommand('hiliteColor', false, c);
+    window.caseUpper = () => {
+        const sel = window.getSelection();
+        if (!sel.rangeCount) return;
+        const t = sel.toString();
+        if (!t) return;
+        document.execCommand('insertText', false, t.toUpperCase());
+    };
+    window.caseLower = () => {
+        const sel = window.getSelection();
+        if (!sel.rangeCount) return;
+        const t = sel.toString();
+        if (!t) return;
+        document.execCommand('insertText', false, t.toLowerCase());
+    };
+
+    window.closeCreateSession = () => {
+        if (window._createTimerHandle) clearInterval(window._createTimerHandle);
+        const content = document.getElementById('c-editor')?.innerHTML || '';
+        if (stripHtml(content).trim().length > 10) {
+            if (!confirm('Có nội dung chưa lưu, đóng sẽ mất. Tiếp tục?')) return;
+        }
+        document.getElementById('modal-container').innerHTML = '';
+        window._createState = null;
+    };
+
+    window.endCreateSession = async () => {
+        if (window._createTimerHandle) clearInterval(window._createTimerHandle);
+        const st = window._createState;
+        const content = document.getElementById('c-editor').innerHTML;
+        const assignId = document.getElementById('c-assign').value;
+        if (!stripHtml(content).trim()) {
+            alert('Phiên trống, hãy viết gì đó trước.'); return;
+        }
+        try {
+            const docRef_ = await addDoc(col('creations'), {
+                content,
+                mode: st.mode,
+                duration_sec: st.elapsed,
+                assignment_id: assignId || null,
+                created_at: new Date().toISOString(),
+                reflections: null,
+                ratings: null
+            });
+            // If assigned, update assignment to 'progress'
+            if (assignId) {
+                const a = assignments.find(x => x.id === assignId);
+                if (a && (a.status === 'new' || !a.status)) {
+                    await updateDoc(docRef('assignments', assignId), { status: 'progress' });
+                }
+            }
+            // Open reflection prompt
+            openReflection(docRef_.id);
+        } catch(e) {
+            alert('Lỗi lưu phiên: ' + e.message);
+        }
+    };
+
+    // Reflection after session (không hỏi hay/dở ngay)
+    window.openReflection = (creationId) => {
+        document.getElementById('modal-container').innerHTML = `
+            <div class="modal-overlay">
+                <div class="modal">
+                    <h3 class="font-black text-lg mb-3" style="color:var(--primary-dark)">🌟 Nhìn lại phiên sáng tạo</h3>
+                    <p class="text-xs text-gray-600 mb-4">Không vội đánh giá hay/dở. Hãy quan sát:</p>
+                    <div class="space-y-3">
+                        <div>
+                            <label class="text-sm font-bold text-gray-700">💡 Hôm nay bạn đã thử điều gì mới?</label>
+                            <textarea id="r-new" rows="2" placeholder="..." class="w-full mt-1 p-2 border border-gray-200 rounded-lg text-sm"></textarea>
+                        </div>
+                        <div>
+                            <label class="text-sm font-bold text-gray-700">🪄 Bạn có phát hiện ra điều gì bất ngờ?</label>
+                            <textarea id="r-surprise" rows="2" placeholder="..." class="w-full mt-1 p-2 border border-gray-200 rounded-lg text-sm"></textarea>
+                        </div>
+                        <div>
+                            <label class="text-sm font-bold text-gray-700">🌱 Bạn muốn tiếp tục phát triển ý tưởng này không?</label>
+                            <select id="r-continue" class="w-full mt-1 p-2 border border-gray-200 rounded-lg text-sm">
+                                <option value="">— Để sau —</option>
+                                <option value="yes">Có, rất muốn</option>
+                                <option value="maybe">Chưa chắc, tạm lưu</option>
+                                <option value="no">Không, đã đủ rồi</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="flex gap-2 justify-end mt-5">
+                        <button onclick="skipReflection('${creationId}')" class="px-4 py-2 text-sm font-bold text-gray-600">Bỏ qua</button>
+                        <button onclick="saveReflection('${creationId}')" class="btn-primary">Lưu</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    };
+
+    window.skipReflection = (id) => {
+        document.getElementById('modal-container').innerHTML = '';
+        showModal('✨ Đã lưu phiên sáng tạo!', 'Tiếp tục nạp chất liệu hoặc bắt đầu phiên mới.', [{label:'OK', fn: closeModal}]);
+    };
+
+    window.saveReflection = async (id) => {
+        const newThing = document.getElementById('r-new').value.trim();
+        const surprise = document.getElementById('r-surprise').value.trim();
+        const cont = document.getElementById('r-continue').value;
+        try {
+            await updateDoc(docRef('creations', id), {
+                reflections: { new_thing: newThing, surprise, continue: cont, at: new Date().toISOString() }
+            });
+            // Update linked assignment status if "continue=maybe" → saved; "yes" → progress; "no" → done
+            const c = creations.find(x => x.id === id);
+            if (c?.assignment_id) {
+                let newStatus = null;
+                if (cont === 'maybe') newStatus = 'saved';
+                else if (cont === 'yes') newStatus = 'progress';
+                else if (cont === 'no') newStatus = 'done';
+                if (newStatus) {
+                    try { await updateDoc(docRef('assignments', c.assignment_id), { status: newStatus }); } catch(e){}
+                }
+            }
+            document.getElementById('modal-container').innerHTML = '';
+            showModal('🌟 Lưu rồi!', 'Phiên sáng tạo + phản tư đã được ghi nhận.', [{label:'OK', fn: closeModal}]);
+        } catch(e) { alert('Lỗi: ' + e.message); }
+    };
+
+    window.openCreationDetail = (id) => {
+        const c = creations.find(x => x.id === id);
+        if (!c) return;
+        const m = MODES[c.mode] || MODES.quick;
+        const assign = c.assignment_id ? assignments.find(a => a.id === c.assignment_id) : null;
+        document.getElementById('modal-container').innerHTML = `
+            <div class="modal-overlay">
+                <div class="modal" style="max-width:680px">
+                    <div class="flex items-center justify-between mb-3">
+                        <div>
+                            <h3 class="font-black text-lg" style="color:var(--primary-dark)">${m.emoji} ${m.label}</h3>
+                            <div class="text-xs text-gray-600">${fmtDateTime(c.created_at)}${c.duration_sec ? ` · ⏱ ${Math.round(c.duration_sec/60)}'` : ''}</div>
+                        </div>
+                        <button onclick="document.getElementById('modal-container').innerHTML=''" class="text-gray-400 text-2xl leading-none">×</button>
+                    </div>
+                    ${assign ? `<div class="mb-3 p-2 bg-gray-50 rounded-lg text-xs"><b>📋 Đề bài:</b> ${sanitize(assign.title)}</div>` : ''}
+                    <div class="p-3 bg-white border border-gray-100 rounded-lg mb-3 max-h-96 overflow-y-auto">${c.content || '<i class="text-gray-400">Trống</i>'}</div>
+                    ${c.reflections ? `
+                        <div class="bg-yellow-50 rounded-lg p-3 mb-3 text-xs space-y-2">
+                            <div class="font-bold text-yellow-900">🌟 Phản tư</div>
+                            ${c.reflections.new_thing ? `<div><b>💡 Thử mới:</b> ${sanitize(c.reflections.new_thing)}</div>` : ''}
+                            ${c.reflections.surprise ? `<div><b>🪄 Bất ngờ:</b> ${sanitize(c.reflections.surprise)}</div>` : ''}
+                            ${c.reflections.continue ? `<div><b>🌱 Tiếp tục:</b> ${c.reflections.continue === 'yes' ? 'Có' : c.reflections.continue === 'maybe' ? 'Có thể' : 'Không'}</div>` : ''}
+                        </div>
+                    ` : ''}
+
+                    <!-- Ratings -->
+                    <div class="p-3 bg-pink-50 rounded-lg mb-3">
+                        <div class="text-xs font-bold text-pink-900 mb-2">⭐ Đánh giá ý tưởng</div>
+                        ${renderRateRow(id, 'love', '❤️ Yêu thích', c.ratings?.love)}
+                        ${renderRateRow(id, 'unique', '🦄 Độc đáo', c.ratings?.unique)}
+                        ${renderRateRow(id, 'feasible', '🛠 Khả thi', c.ratings?.feasible)}
+                    </div>
+
+                    <div class="flex gap-2 justify-end">
+                        <button onclick="deleteCreation('${id}')" class="px-3 py-2 text-xs text-red-500 font-bold">🗑 Xóa</button>
+                        <button onclick="document.getElementById('modal-container').innerHTML=''" class="btn-primary">Đóng</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    };
+
+    function renderRateRow(creationId, field, label, val) {
+        val = val || 0;
+        return `
+            <div class="flex items-center gap-2 py-1">
+                <span class="text-xs flex-1">${label}</span>
+                ${[1,2,3,4,5].map(i => `<button onclick="rateCreation('${creationId}','${field}',${i})" class="text-lg">${i<=val?'⭐':'☆'}</button>`).join('')}
+            </div>
+        `;
+    }
+
+    window.rateCreation = async (id, field, val) => {
+        const c = creations.find(x => x.id === id);
+        const ratings = { ...(c.ratings || {}), [field]: val };
+        try {
+            await updateDoc(docRef('creations', id), { ratings });
+            openCreationDetail(id); // refresh modal
+        } catch(e) { alert(e.message); }
+    };
+
+    window.deleteCreation = async (id) => {
+        if (!confirm('Xóa phiên sáng tạo này?')) return;
+        await deleteDoc(docRef('creations', id));
+        document.getElementById('modal-container').innerHTML = '';
+    };
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  MATERIALS (Lớp chất liệu)
+    // ═══════════════════════════════════════════════════════════════════════
+    const MAT_TYPES = {
+        life:  { label: 'Cuộc sống thực tế', emoji: '🌳', color: '#10b981' },
+        book:  { label: 'Sách',              emoji: '📖', color: '#f59e0b' },
+        video: { label: 'Video',             emoji: '📺', color: '#ef4444' },
+        text:  { label: 'Tài liệu text',     emoji: '📄', color: '#3b82f6' }
+    };
+
+    function renderMaterials(el) {
+        const byDate = {};
+        materials.forEach(m => {
+            const k = (m.created_at || '').slice(0,10);
+            if (!byDate[k]) byDate[k] = [];
+            byDate[k].push(m);
+        });
+        const dates = Object.keys(byDate).sort().reverse();
+        const todayN = byDate[todayKey()]?.length || 0;
+
+        el.innerHTML = `
+            <div class="space-y-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-xl font-black" style="color:var(--primary-dark)">📚 Lớp Chất liệu</h2>
+                        <p class="text-xs text-gray-600 mt-0.5">Hễ rỗi là nạp · ${materials.length} chất liệu</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        ${todayN >= 3 ? '<span class="flower text-3xl" title="Bông hoa điểm 10!">🌸</span>' : todayN === 0 ? '<span class="text-xs text-red-500 font-bold animate-pulse">⚠️ Chưa nạp hôm nay</span>' : ''}
+                    </div>
+                </div>
+
+                <!-- Type cards -->
+                <div class="grid grid-cols-2 gap-2 md:gap-3">
+                    ${Object.entries(MAT_TYPES).map(([k, t]) => `
+                        <button onclick="openMaterialForm('${k}')" class="card hover:shadow-md transition text-left" style="border-left:4px solid ${t.color}">
+                            <div class="text-2xl mb-1">${t.emoji}</div>
+                            <div class="font-black text-gray-800">${t.label}</div>
+                            <div class="text-xs text-gray-500 mt-0.5">${materials.filter(m=>m.type===k).length} đã nạp</div>
+                        </button>
+                    `).join('')}
+                </div>
+
+                ${dates.length === 0 ? `
+                    <div class="card text-center py-12">
+                        <div class="text-5xl mb-3">📚</div>
+                        <p class="text-gray-500 mb-4">Chưa nạp chất liệu nào.</p>
+                    </div>
+                ` : dates.map(d => `
+                    <div class="card">
+                        <h3 class="font-black text-gray-800 mb-3">${fmtDate(d)} <span class="text-sm text-gray-400">(${byDate[d].length})</span> ${byDate[d].length >= 3 ? '🌸' : ''}</h3>
+                        <div class="space-y-2">
+                            ${byDate[d].map(m => {
+                                const t = MAT_TYPES[m.type] || MAT_TYPES.text;
+                                return `
+                                    <div class="p-3 rounded-xl border border-gray-100 hover:bg-gray-50 cursor-pointer" onclick="openMaterialDetail('${m.id}')" style="border-left:4px solid ${t.color}">
+                                        <div class="flex items-center gap-2 text-[10px] font-bold text-gray-500 mb-1">
+                                            <span>${t.emoji} ${t.label}</span>
+                                            ${m.topic ? `<span>· 🏷 ${sanitize(m.topic)}</span>` : ''}
+                                        </div>
+                                        <div class="font-bold text-sm text-gray-800">${sanitize(m.title || '(không tên)')}</div>
+                                        ${m.learned ? `<div class="text-xs text-gray-600 mt-1 line-clamp-1">💡 ${sanitize(m.learned)}</div>` : ''}
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+        `;
+    }
+
+    window.openMaterialForm = (type, editId) => {
+        const t = MAT_TYPES[type] || MAT_TYPES.text;
+        const m = editId ? materials.find(x => x.id === editId) : null;
+        const showLink = type === 'book' || type === 'video' || type === 'text';
+        showModal(`${t.emoji} Nạp chất liệu: ${t.label}`, '', [
+            {label:'Hủy', fn: closeModal},
+            {label: m ? 'Lưu' : 'Nạp', primary: true, fn: async () => {
+                const title = document.getElementById('m-title').value.trim();
+                if (!title) { alert('Nhập tên chất liệu'); return; }
+                const payload = {
+                    type,
+                    title,
+                    content: document.getElementById('m-content')?.value || '',
+                    link: document.getElementById('m-link')?.value || '',
+                    summary: document.getElementById('m-summary')?.value || '',
+                    topic: document.getElementById('m-topic').value.trim(),
+                    learned: document.getElementById('m-q1').value.trim(),
+                    surprised: document.getElementById('m-q2').value.trim(),
+                    useFor: document.getElementById('m-q3').value.trim()
+                };
+                try {
+                    if (m) await updateDoc(docRef('materials', m.id), payload);
+                    else await addDoc(col('materials'), { ...payload, created_at: new Date().toISOString() });
+                    closeModal();
+                } catch(e) { alert(e.message); }
+            }}
+        ], `
+            <div class="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+                <div>
+                    <label class="text-xs font-bold text-gray-600">Tên / Tiêu đề *</label>
+                    <input id="m-title" value="${m ? sanitize(m.title) : ''}" placeholder="vd: Quan sát mèo rình chuột" class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                </div>
+                ${showLink ? `
+                    <div>
+                        <label class="text-xs font-bold text-gray-600">Link</label>
+                        <input id="m-link" value="${m ? sanitize(m.link || '') : ''}" placeholder="https://..." class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                    </div>
+                    <div>
+                        <label class="text-xs font-bold text-gray-600">Tóm tắt</label>
+                        <textarea id="m-summary" rows="2" placeholder="Tóm tắt nội dung..." class="w-full mt-1 p-3 border border-gray-200 rounded-lg">${m ? sanitize(m.summary || '') : ''}</textarea>
+                    </div>
+                ` : `
+                    <div>
+                        <label class="text-xs font-bold text-gray-600">Mô tả</label>
+                        <textarea id="m-content" rows="3" placeholder="Kể về điều bạn quan sát / trải nghiệm..." class="w-full mt-1 p-3 border border-gray-200 rounded-lg">${m ? sanitize(m.content || '') : ''}</textarea>
+                    </div>
+                `}
+                <div>
+                    <label class="text-xs font-bold text-gray-600">Chủ đề (phân loại)</label>
+                    <input id="m-topic" value="${m ? sanitize(m.topic || '') : ''}" placeholder="vd: Thiên nhiên, Nghệ thuật..." class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                </div>
+                <div class="border-t pt-3">
+                    <div class="text-xs font-black text-gray-700 mb-2">🧠 3 câu hỏi chuyển hóa</div>
+                    <div class="space-y-2">
+                        <div>
+                            <label class="text-xs font-semibold">💡 Điều tôi học được?</label>
+                            <textarea id="m-q1" rows="2" class="w-full mt-1 p-2 border border-gray-200 rounded-lg text-sm">${m ? sanitize(m.learned || '') : ''}</textarea>
+                        </div>
+                        <div>
+                            <label class="text-xs font-semibold">🪄 Điều khiến tôi bất ngờ?</label>
+                            <textarea id="m-q2" rows="2" class="w-full mt-1 p-2 border border-gray-200 rounded-lg text-sm">${m ? sanitize(m.surprised || '') : ''}</textarea>
+                        </div>
+                        <div>
+                            <label class="text-xs font-semibold">🛠 Tôi có thể sử dụng chất liệu này như thế nào?</label>
+                            <textarea id="m-q3" rows="2" class="w-full mt-1 p-2 border border-gray-200 rounded-lg text-sm">${m ? sanitize(m.useFor || '') : ''}</textarea>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `);
+    };
+
+    window.openMaterialDetail = (id) => {
+        const m = materials.find(x => x.id === id);
+        if (!m) return;
+        const t = MAT_TYPES[m.type] || MAT_TYPES.text;
+        document.getElementById('modal-container').innerHTML = `
+            <div class="modal-overlay">
+                <div class="modal">
+                    <div class="flex items-center justify-between mb-3">
+                        <div>
+                            <div class="text-xs font-bold" style="color:${t.color}">${t.emoji} ${t.label}</div>
+                            <h3 class="font-black text-lg">${sanitize(m.title)}</h3>
+                            ${m.topic ? `<div class="text-xs text-gray-500 mt-0.5">🏷 ${sanitize(m.topic)}</div>` : ''}
+                        </div>
+                        <button onclick="document.getElementById('modal-container').innerHTML=''" class="text-gray-400 text-2xl leading-none">×</button>
+                    </div>
+                    ${m.link ? `<a href="${sanitize(m.link)}" target="_blank" class="text-sm text-blue-500 hover:underline break-all">🔗 ${sanitize(m.link)}</a>` : ''}
+                    ${m.summary ? `<div class="mt-2 p-2 bg-gray-50 rounded text-sm">${sanitize(m.summary)}</div>` : ''}
+                    ${m.content ? `<div class="mt-2 p-2 bg-gray-50 rounded text-sm whitespace-pre-wrap">${sanitize(m.content)}</div>` : ''}
+                    <div class="mt-3 space-y-2 text-sm">
+                        ${m.learned ? `<div class="p-2 rounded" style="background:#d1fae5"><b>💡 Học được:</b> ${sanitize(m.learned)}</div>` : ''}
+                        ${m.surprised ? `<div class="p-2 rounded" style="background:#fef3c7"><b>🪄 Bất ngờ:</b> ${sanitize(m.surprised)}</div>` : ''}
+                        ${m.useFor ? `<div class="p-2 rounded" style="background:#e0e7ff"><b>🛠 Sử dụng:</b> ${sanitize(m.useFor)}</div>` : ''}
+                    </div>
+                    <div class="flex gap-2 justify-end mt-4">
+                        <button onclick="(async()=>{if(confirm('Xóa?')){await deleteDoc(window._mdoc('${id}')); document.getElementById('modal-container').innerHTML=''}})()" class="px-3 py-2 text-xs text-red-500 font-bold">🗑 Xóa</button>
+                        <button onclick="document.getElementById('modal-container').innerHTML=''; openMaterialForm('${m.type}','${id}')" class="btn-primary" style="background:#6b7280">✏️ Sửa</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    };
+    window._mdoc = (id) => docRef('materials', id);
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  SHOWCASE (Bục vinh danh + Triển lãm)
+    // ═══════════════════════════════════════════════════════════════════════
+    function renderShowcase(el) {
+        const now = new Date();
+        const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+        const monthCreations = creations.filter(c => new Date(c.created_at) >= monthStart);
+        const scored = monthCreations.map(c => {
+            const r = c.ratings || {};
+            const score = (r.love || 0) + (r.unique || 0) + (r.feasible || 0);
+            return { ...c, score };
+        }).sort((a,b) => b.score - a.score);
+        const top3 = scored.slice(0, 3);
+
+        // Also, ideas developed multiple times (same assignment_id)
+        const devCount = {};
+        monthCreations.forEach(c => {
+            if (c.assignment_id) devCount[c.assignment_id] = (devCount[c.assignment_id] || 0) + 1;
+        });
+        const mostDeveloped = Object.entries(devCount).sort((a,b) => b[1] - a[1]).slice(0, 3);
+
+        el.innerHTML = `
+            <div class="space-y-4">
+                <div>
+                    <h2 class="text-xl font-black" style="color:var(--primary-dark)">🏆 Bục Vinh Danh Tháng ${now.getMonth()+1}</h2>
+                    <p class="text-xs text-gray-600 mt-0.5">Top 3 ý tưởng điểm cao nhất · ${monthCreations.length} phiên trong tháng</p>
+                </div>
+
+                ${top3.length ? `
+                    <div class="space-y-3">
+                        ${top3.map((c, i) => {
+                            const medal = ['🥇', '🥈', '🥉'][i];
+                            const m = MODES[c.mode];
+                            const r = c.ratings || {};
+                            return `
+                                <div class="card cursor-pointer hover:shadow-md" onclick="openCreationDetail('${c.id}')" style="border:2px solid var(--primary)">
+                                    <div class="flex items-start gap-3">
+                                        <div class="text-4xl">${medal}</div>
+                                        <div class="flex-1 min-w-0">
+                                            <div class="text-[10px] font-bold text-gray-500">${m.emoji} ${m.label} · ${fmtDate(c.created_at)}</div>
+                                            <div class="font-bold text-gray-800 line-clamp-2">${sanitize(stripHtml(c.content || '')).slice(0,100)}</div>
+                                            <div class="flex gap-3 mt-2 text-xs">
+                                                <span>❤️ ${r.love || 0}</span>
+                                                <span>🦄 ${r.unique || 0}</span>
+                                                <span>🛠 ${r.feasible || 0}</span>
+                                                <span class="ml-auto font-black" style="color:var(--primary-dark)">= ${c.score}/15</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                ` : `
+                    <div class="card text-center py-8">
+                        <div class="text-4xl mb-2">🎨</div>
+                        <p class="text-sm text-gray-500">Chưa có phiên sáng tạo nào được đánh giá trong tháng này.</p>
+                        <p class="text-xs text-gray-400 mt-1">Vào phiên sáng tạo → bấm ⭐ để đánh giá.</p>
+                    </div>
+                `}
+
+                ${mostDeveloped.length ? `
+                    <div class="card">
+                        <h3 class="font-black text-gray-800 mb-3">🔁 Ý tưởng được phát triển nhiều lần</h3>
+                        <div class="space-y-2">
+                            ${mostDeveloped.map(([aid, count]) => {
+                                const a = assignments.find(x => x.id === aid);
+                                if (!a) return '';
+                                return `
+                                    <div class="flex items-center gap-2 p-2 rounded-lg bg-gray-50 cursor-pointer hover:bg-gray-100" onclick="openAssignDetail('${aid}')">
+                                        <span class="text-2xl font-black" style="color:var(--primary)">${count}×</span>
+                                        <div class="flex-1 min-w-0">
+                                            <div class="font-bold text-sm">${sanitize(a.title)}</div>
+                                            <div class="text-[10px] text-gray-500">${statusChip(a.status)}</div>
+                                        </div>
+                                    </div>
+                                `;
+                            }).join('')}
+                        </div>
+                    </div>
+                ` : ''}
+
+                <!-- Exhibition / slide -->
+                ${monthCreations.length > 0 ? `
+                    <div class="card">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="font-black text-gray-800">🖼️ Triển lãm tháng</h3>
+                            <button onclick="openExhibition()" class="btn-primary text-xs">Xem slide</button>
+                        </div>
+                        <div class="text-xs text-gray-600">${monthCreations.length} ý tưởng trong tháng, chạy qua từng slide.</div>
+                    </div>
+                ` : ''}
+            </div>
+        `;
+    }
+
+    window.openExhibition = () => {
+        const now = new Date();
+        const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+        const items = creations.filter(c => new Date(c.created_at) >= monthStart);
+        if (!items.length) return;
+        window._exhIdx = 0;
+        renderExhibition(items);
+    };
+
+    function renderExhibition(items) {
+        const c = items[window._exhIdx];
+        const m = MODES[c.mode];
+        document.getElementById('modal-container').innerHTML = `
+            <div class="modal-overlay">
+                <div class="modal" style="max-width:720px">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-black text-lg" style="color:var(--primary-dark)">🖼️ Slide ${window._exhIdx + 1} / ${items.length}</h3>
+                        <button onclick="document.getElementById('modal-container').innerHTML=''" class="text-gray-400 text-2xl leading-none">×</button>
+                    </div>
+                    <div class="text-center mb-4">
+                        <div class="text-6xl mb-2">${m.emoji}</div>
+                        <div class="text-xs text-gray-500">${m.label} · ${fmtDate(c.created_at)}</div>
+                    </div>
+                    <div class="p-4 bg-gray-50 rounded-lg text-sm min-h-[200px] max-h-80 overflow-y-auto">${c.content || '<i>Trống</i>'}</div>
+                    <div class="flex items-center justify-between mt-4">
+                        <button onclick="exhPrev(${JSON.stringify(items.map(i=>i.id)).replace(/"/g,'&quot;')})" class="btn-primary" style="background:#9ca3af" ${window._exhIdx === 0 ? 'disabled style="background:#e5e7eb;color:#9ca3af"' : ''}>← Trước</button>
+                        <div class="text-xs text-gray-500">${window._exhIdx + 1} / ${items.length}</div>
+                        <button onclick="exhNext(${JSON.stringify(items.map(i=>i.id)).replace(/"/g,'&quot;')})" class="btn-primary" ${window._exhIdx >= items.length - 1 ? 'disabled style="background:#e5e7eb;color:#9ca3af"' : ''}>Tiếp →</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+    window.exhPrev = (ids) => {
+        if (window._exhIdx > 0) window._exhIdx--;
+        const items = ids.map(id => creations.find(c => c.id === id)).filter(Boolean);
+        renderExhibition(items);
+    };
+    window.exhNext = (ids) => {
+        const items = ids.map(id => creations.find(c => c.id === id)).filter(Boolean);
+        if (window._exhIdx < items.length - 1) window._exhIdx++;
+        renderExhibition(items);
+    };
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  JOURNAL (Phòng Tâm sự)
+    // ═══════════════════════════════════════════════════════════════════════
+    function renderJournal(el) {
+        el.innerHTML = `
+            <div class="space-y-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-xl font-black" style="color:var(--primary-dark)">💭 Phòng Tâm Sự</h2>
+                        <p class="text-xs text-gray-600 mt-0.5">Viết chuyện sáng tạo của riêng bạn · ${journals.length} ghi chép</p>
+                    </div>
+                    <button onclick="openJournalForm()" class="btn-primary flex items-center gap-2">
+                        <i data-lucide="plus" class="w-4 h-4"></i> Viết
+                    </button>
+                </div>
+                ${journals.length === 0 ? `
+                    <div class="card text-center py-12">
+                        <div class="text-5xl mb-3">💭</div>
+                        <p class="text-gray-500">Chưa có tâm sự nào. Thử viết nhé!</p>
+                    </div>
+                ` : journals.map(j => `
+                    <div class="card hover:shadow-md transition cursor-pointer" onclick="openJournalForm('${j.id}')">
+                        <div class="text-[10px] font-bold text-gray-500 mb-2">${fmtDateTime(j.created_at)}</div>
+                        <div class="text-sm text-gray-800 line-clamp-4">${j.content || '<i>Trống</i>'}</div>
+                    </div>
+                `).join('')}
+            </div>
+        `;
+    }
+
+    window.openJournalForm = (id) => {
+        const j = id ? journals.find(x => x.id === id) : null;
+        document.getElementById('modal-container').innerHTML = `
+            <div class="modal-overlay">
+                <div class="modal" style="max-width:720px">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-black text-lg" style="color:var(--primary-dark)">💭 ${j ? 'Sửa' : 'Viết'} tâm sự</h3>
+                        <button onclick="document.getElementById('modal-container').innerHTML=''" class="text-gray-400 text-2xl leading-none">×</button>
+                    </div>
+                    <div class="toolbar">
+                        <button type="button" class="tool-btn" onclick="fmt('bold')"><b>B</b></button>
+                        <button type="button" class="tool-btn" onclick="fmt('italic')"><i>I</i></button>
+                        <button type="button" class="tool-btn" onclick="fmt('underline')"><u>U</u></button>
+                        <button type="button" class="tool-btn" onclick="fmtColor('#ef4444')">🔴</button>
+                        <button type="button" class="tool-btn" onclick="fmtColor('#3b82f6')">🔵</button>
+                        <button type="button" class="tool-btn" onclick="fmtHl('#fef08a')">✨</button>
+                    </div>
+                    <div id="j-editor" class="editor" contenteditable="true" data-placeholder="Hôm nay mình cảm thấy...">${j ? j.content || '' : ''}</div>
+                    <div class="flex gap-2 justify-end mt-3">
+                        ${j ? `<button onclick="(async()=>{if(confirm('Xóa?')){await deleteDoc(docRef('journals','${j.id}'));document.getElementById('modal-container').innerHTML=''}})()" class="px-3 py-2 text-xs text-red-500 font-bold">🗑 Xóa</button>` : ''}
+                        <button onclick="document.getElementById('modal-container').innerHTML=''" class="px-3 py-2 text-xs text-gray-600 font-bold">Hủy</button>
+                        <button onclick="saveJournal('${j?.id || ''}')" class="btn-primary">${j ? 'Lưu' : 'Thêm'}</button>
+                    </div>
+                </div>
+            </div>
+        `;
+        setTimeout(() => document.getElementById('j-editor')?.focus(), 100);
+    };
+
+    window.saveJournal = async (id) => {
+        const content = document.getElementById('j-editor').innerHTML;
+        if (!stripHtml(content).trim()) { alert('Viết gì đó đi!'); return; }
+        try {
+            if (id) await updateDoc(docRef('journals', id), { content, updated_at: new Date().toISOString() });
+            else await addDoc(col('journals'), { content, created_at: new Date().toISOString() });
+            document.getElementById('modal-container').innerHTML = '';
+        } catch(e) { alert(e.message); }
+    };
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  QUOTES (Tủ sách câu nói)
+    // ═══════════════════════════════════════════════════════════════════════
+    function renderQuotes(el) {
+        el.innerHTML = `
+            <div class="space-y-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-xl font-black" style="color:var(--primary-dark)">💬 Tủ Sách Câu Nói</h2>
+                        <p class="text-xs text-gray-600 mt-0.5">Câu nói hay về sáng tạo · ${quotes.length} câu</p>
+                    </div>
+                    <button onclick="openQuoteForm()" class="btn-primary flex items-center gap-2">
+                        <i data-lucide="plus" class="w-4 h-4"></i> Thêm
+                    </button>
+                </div>
+                ${quotes.length === 0 ? `
+                    <div class="card text-center py-12">
+                        <div class="text-5xl mb-3">💬</div>
+                        <p class="text-gray-500">Chưa có câu nói nào. Sưu tầm vài câu hay nhé!</p>
+                    </div>
+                ` : quotes.map(q => `
+                    <div class="card hover:shadow-md transition cursor-pointer" onclick="openQuoteForm('${q.id}')" style="border-left:4px solid var(--primary)">
+                        <div class="text-lg italic text-gray-800" style="font-family: Georgia, serif">"${q.content ? stripHtml(q.content).slice(0, 300) : ''}"</div>
+                        ${q.author ? `<div class="text-xs text-gray-500 mt-2">— ${sanitize(q.author)}</div>` : ''}
+                    </div>
+                `).join('')}
+            </div>
+        `;
+    }
+
+    window.openQuoteForm = (id) => {
+        const q = id ? quotes.find(x => x.id === id) : null;
+        showModal(q ? '✏️ Sửa câu nói' : '💬 Thêm câu nói', '', [
+            {label:'Hủy', fn: closeModal},
+            {label: q ? 'Lưu' : 'Thêm', primary: true, fn: async () => {
+                const content = document.getElementById('q-content').value.trim();
+                const author = document.getElementById('q-author').value.trim();
+                if (!content) { alert('Nhập nội dung câu nói'); return; }
+                try {
+                    if (q) await updateDoc(docRef('quotes', q.id), { content, author });
+                    else await addDoc(col('quotes'), { content, author, created_at: new Date().toISOString() });
+                    closeModal();
+                } catch(e) { alert(e.message); }
+            }}
+        ], `
+            <div class="space-y-3">
+                <div>
+                    <label class="text-xs font-bold text-gray-600">Câu nói *</label>
+                    <textarea id="q-content" rows="4" placeholder='"Creativity is intelligence having fun."' class="w-full mt-1 p-3 border border-gray-200 rounded-lg" style="font-family:Georgia,serif;font-style:italic">${q ? sanitize(stripHtml(q.content || '')) : ''}</textarea>
+                </div>
+                <div>
+                    <label class="text-xs font-bold text-gray-600">Tác giả</label>
+                    <input id="q-author" value="${q ? sanitize(q.author || '') : ''}" placeholder="Albert Einstein" class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                </div>
+            </div>
+        `);
+    };
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  SEARCH — Kính lúp trường em
+    // ═══════════════════════════════════════════════════════════════════════
+    window.openSearchModal = () => {
+        document.getElementById('modal-container').innerHTML = `
+            <div class="modal-overlay">
+                <div class="modal" style="max-width:720px">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-black text-lg" style="color:var(--primary-dark)">🔍 Kính Lúp Trường Em</h3>
+                        <button onclick="document.getElementById('modal-container').innerHTML=''" class="text-gray-400 text-2xl leading-none">×</button>
+                    </div>
+                    <input id="search-q" oninput="doSearch(this.value)" placeholder="Tìm theo ngày, từ khóa, loại chất liệu, trạng thái..." class="w-full p-3 border border-gray-200 rounded-lg mb-3">
+                    <div class="flex gap-2 flex-wrap text-xs mb-3">
+                        <button onclick="document.getElementById('search-q').value='new'; doSearch('new')" class="px-2 py-1 bg-red-50 text-red-700 rounded">status:Chưa</button>
+                        <button onclick="document.getElementById('search-q').value='progress'; doSearch('progress')" class="px-2 py-1 bg-yellow-50 text-yellow-700 rounded">status:Đang</button>
+                        <button onclick="document.getElementById('search-q').value='done'; doSearch('done')" class="px-2 py-1 bg-green-50 text-green-700 rounded">status:Xong</button>
+                        <button onclick="document.getElementById('search-q').value='life'; doSearch('life')" class="px-2 py-1 bg-emerald-50 text-emerald-700 rounded">Cuộc sống</button>
+                        <button onclick="document.getElementById('search-q').value='book'; doSearch('book')" class="px-2 py-1 bg-amber-50 text-amber-700 rounded">Sách</button>
+                    </div>
+                    <div id="search-results" class="space-y-2 max-h-96 overflow-y-auto"></div>
+                </div>
+            </div>
+        `;
+        setTimeout(() => document.getElementById('search-q')?.focus(), 100);
+    };
+
+    window.doSearch = (q) => {
+        const qq = (q||'').toLowerCase().trim();
+        const el = document.getElementById('search-results');
+        if (!qq) { el.innerHTML = '<div class="text-xs text-gray-400 text-center py-6">Nhập từ khóa để tìm...</div>'; return; }
+
+        const results = [];
+        // Search assignments
+        assignments.forEach(a => {
+            if ((a.title||'').toLowerCase().includes(qq) ||
+                (a.description||'').toLowerCase().includes(qq) ||
+                (a.status||'').toLowerCase().includes(qq) ||
+                (a.created_at||'').includes(qq)) {
+                results.push({type:'assign', item:a, title:a.title, sub:'📋 Đề bài'});
+            }
+        });
+        // Search creations
+        creations.forEach(c => {
+            const text = stripHtml(c.content || '');
+            if (text.toLowerCase().includes(qq) ||
+                (c.mode||'').toLowerCase().includes(qq) ||
+                (c.created_at||'').includes(qq)) {
+                results.push({type:'create', item:c, title:text.slice(0,80), sub:`🎨 ${MODES[c.mode]?.label}`});
+            }
+        });
+        // Search materials
+        materials.forEach(m => {
+            const match = (m.title||'').toLowerCase().includes(qq) ||
+                (m.content||'').toLowerCase().includes(qq) ||
+                (m.summary||'').toLowerCase().includes(qq) ||
+                (m.topic||'').toLowerCase().includes(qq) ||
+                (m.learned||'').toLowerCase().includes(qq) ||
+                (m.type||'').toLowerCase().includes(qq) ||
+                (m.created_at||'').includes(qq);
+            if (match) results.push({type:'mat', item:m, title:m.title, sub:`${MAT_TYPES[m.type]?.emoji} ${MAT_TYPES[m.type]?.label}`});
+        });
+        // Journals
+        journals.forEach(j => {
+            const text = stripHtml(j.content || '');
+            if (text.toLowerCase().includes(qq) || (j.created_at||'').includes(qq)) {
+                results.push({type:'journal', item:j, title:text.slice(0,80), sub:'💭 Tâm sự'});
+            }
+        });
+        // Quotes
+        quotes.forEach(qu => {
+            const text = stripHtml(qu.content || '');
+            if (text.toLowerCase().includes(qq) || (qu.author||'').toLowerCase().includes(qq)) {
+                results.push({type:'quote', item:qu, title:text.slice(0,80), sub:'💬 Câu nói'});
+            }
+        });
+
+        if (!results.length) { el.innerHTML = '<div class="text-xs text-gray-400 text-center py-6">Không tìm thấy...</div>'; return; }
+        el.innerHTML = results.slice(0, 30).map(r => `
+            <div class="p-3 rounded-lg border border-gray-100 hover:bg-gray-50 cursor-pointer" onclick="openFromSearch('${r.type}', '${r.item.id}')">
+                <div class="text-[10px] font-bold text-gray-500">${r.sub} · ${fmtDate(r.item.created_at)}</div>
+                <div class="text-sm text-gray-800">${sanitize(r.title) || '<i>(trống)</i>'}</div>
+            </div>
+        `).join('');
+    };
+
+    window.openFromSearch = (type, id) => {
+        document.getElementById('modal-container').innerHTML = '';
+        if (type === 'assign') openAssignDetail(id);
+        else if (type === 'create') openCreationDetail(id);
+        else if (type === 'mat') openMaterialDetail(id);
+        else if (type === 'journal') { switchTab('journal'); setTimeout(() => openJournalForm(id), 100); }
+        else if (type === 'quote') { switchTab('quotes'); setTimeout(() => openQuoteForm(id), 100); }
+    };
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  MODAL HELPER
+    // ═══════════════════════════════════════════════════════════════════════
+    window.showModal = (title, msg, buttons = [], extraHtml = '') => {
+        const btnHtml = buttons.map((b, i) => `<button onclick="window._modalBtn(${i})" class="${b.primary ? 'btn-primary' : 'px-4 py-2 text-sm font-bold text-gray-600'}">${b.label}</button>`).join('');
+        window._modalButtons = buttons;
+        window._modalBtn = (i) => { buttons[i]?.fn?.(); };
+        document.getElementById('modal-container').innerHTML = `
+            <div class="modal-overlay">
+                <div class="modal">
+                    <h3 class="font-black text-lg mb-2" style="color:var(--primary-dark)">${title}</h3>
+                    ${msg ? `<p class="text-sm text-gray-600 mb-4 whitespace-pre-line">${msg}</p>` : ''}
+                    ${extraHtml}
+                    <div class="flex gap-2 justify-end mt-4">${btnHtml}</div>
+                </div>
+            </div>
+        `;
+        lucide.createIcons();
+    };
+    window.closeModal = () => { document.getElementById('modal-container').innerHTML = ''; };
+
+    lucide.createIcons();
 </script>
 </body>
 </html>
