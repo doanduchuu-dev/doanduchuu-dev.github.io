@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Firebase Sample — Notes</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            background: #0f1419;
+            color: #e6e6e6;
+            min-height: 100vh;
+            padding: 24px 16px;
+        }
+        .container { max-width: 640px; margin: 0 auto; }
+        header { margin-bottom: 24px; }
+        h1 { font-size: 24px; margin-bottom: 4px; }
+        .sub { color: #8b96a3; font-size: 13px; }
+        .status {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 4px 10px; border-radius: 999px;
+            font-size: 11px; font-weight: 600;
+            background: #1e2730; color: #8b96a3;
+            margin-top: 8px;
+        }
+        .status.ok { background: #0e3620; color: #4ade80; }
+        .status.err { background: #3a1818; color: #f87171; }
+        .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+        .card {
+            background: #1a222c;
+            border: 1px solid #2a3340;
+            border-radius: 12px;
+            padding: 16px;
+            margin-top: 16px;
+        }
+
+        form { display: flex; gap: 8px; }
+        input {
+            flex: 1;
+            background: #0f1419;
+            border: 1px solid #2a3340;
+            color: #e6e6e6;
+            padding: 10px 14px;
+            border-radius: 8px;
+            font-size: 14px;
+            outline: none;
+        }
+        input:focus { border-color: #3b82f6; }
+        button {
+            background: #3b82f6; color: white; border: none;
+            padding: 10px 18px; border-radius: 8px;
+            font-size: 14px; font-weight: 600; cursor: pointer;
+            transition: background .15s;
+        }
+        button:hover { background: #2563eb; }
+        button:disabled { opacity: .5; cursor: not-allowed; }
+
+        .note {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 10px 14px;
+            background: #0f1419;
+            border: 1px solid #2a3340;
+            border-radius: 8px;
+            margin-bottom: 8px;
+        }
+        .note-text { flex: 1; font-size: 14px; }
+        .note-date { color: #5b6673; font-size: 11px; margin-top: 2px; }
+        .del {
+            background: transparent; color: #f87171;
+            padding: 4px 10px; font-size: 12px;
+        }
+        .del:hover { background: #3a1818; }
+
+        .empty {
+            text-align: center;
+            padding: 32px 16px;
+            color: #5b6673;
+            font-size: 13px;
+        }
+
+        code {
+            background: #0f1419;
+            border: 1px solid #2a3340;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-family: 'SF Mono', Monaco, monospace;
+            font-size: 11px;
+            color: #93c5fd;
+        }
+        .info {
+            font-size: 11px; color: #5b6673;
+            margin-top: 12px; line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📝 Firebase Sample — Notes</h1>
+            <p class="sub">Minimal persist example: anonymous auth + Firestore CRUD.</p>
+            <div id="status" class="status"><span class="dot"></span><span id="status-text">Đang kết nối...</span></div>
+        </header>
+
+        <div class="card">
+            <form id="add-form">
+                <input id="note-input" type="text" placeholder="Nhập ghi chú..." required maxlength="200">
+                <button type="submit" id="add-btn">Thêm</button>
+            </form>
+            <p class="info">
+                User ID (anonymous): <code id="uid">—</code><br>
+                Collection path: <code id="path">—</code>
+            </p>
+        </div>
+
+        <div class="card" id="notes-wrapper">
+            <div class="empty">Đang load notes...</div>
+        </div>
+    </div>
+
+<script type="module">
+    // ═════════════════════════════════════════════════════════════════════
+    //  MINIMAL FIREBASE SAMPLE
+    //  - Anonymous auth (uid persist via IndexedDB — works if origin stable)
+    //  - Firestore CRUD on collection: artifacts/sample/users/{uid}/notes
+    //  - Real-time sync via onSnapshot
+    // ═════════════════════════════════════════════════════════════════════
+
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, onAuthStateChanged }
+        from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, collection, addDoc, deleteDoc, doc, onSnapshot, serverTimestamp, query, orderBy }
+        from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // 1️⃣ Firebase config — thay bằng config của project bạn
+    const firebaseConfig = {
+        apiKey: "AIzaSyBJLiVAa9Wk7UpnbgdxpElUyvR2JPCRHJs",
+        authDomain: "ai-chat-assistant-ace7e.firebaseapp.com",
+        projectId: "ai-chat-assistant-ace7e",
+        storageBucket: "ai-chat-assistant-ace7e.firebasestorage.app",
+        messagingSenderId: "953900555303",
+        appId: "1:953900555303:web:15dc353d3f7eea7dab8202"
+    };
+
+    const APP_ID = 'sample'; // Namespace trong Firestore — thay đổi để tách data giữa các app
+
+    // 2️⃣ Init Firebase
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+
+    // 3️⃣ DOM refs
+    const statusEl = document.getElementById('status');
+    const statusText = document.getElementById('status-text');
+    const uidEl = document.getElementById('uid');
+    const pathEl = document.getElementById('path');
+    const form = document.getElementById('add-form');
+    const input = document.getElementById('note-input');
+    const addBtn = document.getElementById('add-btn');
+    const notesWrapper = document.getElementById('notes-wrapper');
+
+    let user = null;
+    let notesRef = null;
+
+    function setStatus(text, kind = '') {
+        statusText.textContent = text;
+        statusEl.className = 'status ' + kind;
+    }
+
+    function escape(s) {
+        return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    // 4️⃣ Sign in anonymously → uid stable per browser+origin
+    (async () => {
+        try {
+            await signInAnonymously(auth);
+        } catch(e) {
+            setStatus('Auth failed: ' + e.message, 'err');
+            console.error(e);
+        }
+    })();
+
+    onAuthStateChanged(auth, (u) => {
+        if (!u) {
+            setStatus('Not signed in', 'err');
+            return;
+        }
+        user = u;
+        uidEl.textContent = u.uid.substring(0, 12) + '…';
+        pathEl.textContent = `artifacts/${APP_ID}/users/${u.uid.substring(0,8)}…/notes`;
+        setStatus('Connected', 'ok');
+
+        // 5️⃣ Setup notes collection ref + real-time listener
+        notesRef = collection(db, 'artifacts', APP_ID, 'users', u.uid, 'notes');
+        const q = query(notesRef, orderBy('created_at', 'desc'));
+        onSnapshot(q, (snap) => {
+            const notes = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            renderNotes(notes);
+        }, (err) => {
+            setStatus('Firestore error: ' + err.message, 'err');
+            console.error(err);
+        });
+    });
+
+    // 6️⃣ Add note
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const text = input.value.trim();
+        if (!text || !notesRef) return;
+        addBtn.disabled = true;
+        try {
+            await addDoc(notesRef, {
+                text,
+                created_at: serverTimestamp()
+            });
+            input.value = '';
+        } catch(err) {
+            alert('Thêm thất bại: ' + err.message);
+        } finally {
+            addBtn.disabled = false;
+            input.focus();
+        }
+    });
+
+    // 7️⃣ Delete note
+    window.deleteNote = async (id) => {
+        if (!notesRef) return;
+        if (!confirm('Xóa note này?')) return;
+        try {
+            await deleteDoc(doc(notesRef, id));
+        } catch(err) {
+            alert('Xóa thất bại: ' + err.message);
+        }
+    };
+
+    // 8️⃣ Render list
+    function renderNotes(notes) {
+        if (!notes.length) {
+            notesWrapper.innerHTML = `<div class="empty">Chưa có note nào. Thêm note đầu tiên ↑</div>`;
+            return;
+        }
+        notesWrapper.innerHTML = notes.map(n => {
+            const date = n.created_at?.toDate?.().toLocaleString('vi-VN') || 'đang đồng bộ…';
+            return `
+                <div class="note">
+                    <div>
+                        <div class="note-text">${escape(n.text)}</div>
+                        <div class="note-date">${date}</div>
+                    </div>
+                    <button class="del" onclick="deleteNote('${n.id}')">Xóa</button>
+                </div>
+            `;
+        }).join('');
+    }
+</script>
+</body>
+</html>
