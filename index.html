@@ -189,11 +189,62 @@
         }
         @keyframes pulse { 50% { opacity: 0.3; } }
 
+        /* Lock screen */
+        .lock-overlay {
+            position: fixed; inset: 0;
+            background: linear-gradient(135deg, #1e293b, #0f172a);
+            z-index: 300;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            color: white;
+            padding: 24px;
+        }
+        .lock-grid {
+            width: 280px; height: 280px;
+            position: relative;
+            touch-action: none;
+            user-select: none;
+        }
+        .lock-dot {
+            position: absolute;
+            width: 72px; height: 72px;
+            display: flex; align-items: center; justify-content: center;
+            pointer-events: none;
+        }
+        .lock-dot::before {
+            content: '';
+            width: 16px; height: 16px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.3);
+            transition: all .15s;
+        }
+        .lock-dot.active::before {
+            background: #f59e0b;
+            box-shadow: 0 0 20px #f59e0b, 0 0 40px rgba(245,158,11,0.3);
+            transform: scale(1.5);
+        }
+        .lock-dot.error::before {
+            background: #ef4444;
+            box-shadow: 0 0 20px #ef4444;
+        }
+        .lock-svg {
+            position: absolute; inset: 0;
+            pointer-events: none;
+        }
+        .lock-shake { animation: shake .4s; }
+        @keyframes shake {
+            0%,100% { transform: translateX(0); }
+            25% { transform: translateX(-12px); }
+            75% { transform: translateX(12px); }
+        }
+
         /* Mobile tweaks */
         @media (max-width: 640px) {
             .card { padding: 16px; border-radius: 16px; }
             .timer-ring { width: 120px; height: 120px; }
             .timer-text { font-size: 24px; }
+            .lock-grid { width: 240px; height: 240px; }
+            .lock-dot { width: 60px; height: 60px; }
         }
     </style>
 </head>
@@ -203,6 +254,26 @@
     <div style="width:48px;height:48px;border:5px solid #fde68a;border-top-color:#f59e0b;border-radius:50%;animation:spin 1s linear infinite;"></div>
     <p style="margin-top:16px;color:#92400e;font-weight:700;font-size:13px;">Đang vào trường...</p>
     <style>@keyframes spin{to{transform:rotate(360deg)}}</style>
+</div>
+
+<!-- Lock screen (hidden by default) -->
+<div id="lock-overlay" class="lock-overlay" style="display:none">
+    <div class="text-center mb-6">
+        <div class="text-5xl mb-3">🔒</div>
+        <h2 id="lock-title" class="text-xl font-black">Mở khóa trường</h2>
+        <p id="lock-hint" class="text-sm text-gray-400 mt-1">Vẽ mật khẩu để vào trường</p>
+    </div>
+    <div class="lock-grid" id="lock-grid">
+        <svg class="lock-svg" id="lock-svg" viewBox="0 0 280 280" preserveAspectRatio="none"></svg>
+    </div>
+    <div id="lock-footer" class="mt-6 text-xs text-gray-400 text-center space-y-2 min-h-[48px]">
+        <div id="lock-error" class="text-red-400 font-bold hidden">❌ Sai mật khẩu, thử lại</div>
+        <div id="lock-progress" class="font-bold hidden"></div>
+    </div>
+    <div id="lock-set-controls" class="hidden mt-2 flex gap-2">
+        <button onclick="cancelSetPattern()" class="px-4 py-2 text-xs font-bold text-gray-400">Hủy</button>
+        <button onclick="resetSetPattern()" id="btn-reset-pattern" class="px-4 py-2 text-xs font-bold text-amber-400">Vẽ lại</button>
+    </div>
 </div>
 
 <!-- Modal container -->
@@ -310,7 +381,11 @@
         emailjs_public_key: '',
         resend_api_key: '',
         session_timers: { quick: 5, dev: 20, deep: 40 }, // custom minutes per mode
-        theme_lock: '' // '' = auto daily color, or hex code to lock
+        theme_lock: '', // '' = auto daily color, or hex code to lock
+        // Pattern lock screen
+        lock_enabled: false,          // toggle to require pattern on entry
+        lock_pattern_hash: '',        // SHA-256 of ordered dot indices e.g. "0,3,6,7,8"
+        lock_auto_minutes: 0          // 0 = only on load; >0 = re-lock after N min idle
     };
     let config = { ...DEFAULT_CONFIG };
 
@@ -456,6 +531,7 @@
             refresh();
         });
         // Config lives in a SINGLE document to keep reads trivial
+        let firstConfigLoad = true;
         onSnapshot(docRef('config', 'settings'), (snap) => {
             if (snap.exists()) {
                 config = { ...DEFAULT_CONFIG, ...snap.data() };
@@ -467,9 +543,290 @@
                 }
                 applyColor(); // theme_lock changes take effect
             }
+            // Only check lock on FIRST load (don't re-lock on every config change)
+            if (firstConfigLoad) {
+                firstConfigLoad = false;
+                maybeShowLock();
+            }
             refresh();
         });
     }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    //  LOCK SCREEN — 9-dot pattern (Android-style)
+    //  Pattern stored as SHA-256 hash of "0,3,6,7,8" (comma-separated indices).
+    //  Not cryptographically secure against a determined attacker who has
+    //  Firestore read access (small input space, brute-forceable), but fine
+    //  as a lightweight entry guard like a phone pattern.
+    // ═══════════════════════════════════════════════════════════════════════
+    async function sha256(s) {
+        const buf = new TextEncoder().encode(s);
+        const hash = await crypto.subtle.digest('SHA-256', buf);
+        return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2,'0')).join('');
+    }
+
+    const LOCK_IDLE_KEY = 'lock_last_activity';
+    let lockGridState = {
+        drawing: false,
+        sequence: [],       // ordered dot indices visited so far
+        mode: 'verify',     // 'verify' | 'set-first' | 'set-confirm'
+        firstPattern: null  // used during set-confirm
+    };
+
+    async function maybeShowLock() {
+        // Wait for config to load. If no pattern set or lock disabled, skip.
+        if (!config.lock_enabled || !config.lock_pattern_hash) return false;
+        // Honor idle timeout: if last_activity recent enough, skip
+        const lastAct = parseInt(localStorage.getItem(LOCK_IDLE_KEY) || '0');
+        const idleMin = config.lock_auto_minutes || 0;
+        if (idleMin > 0 && lastAct > 0 && (Date.now() - lastAct) / 60000 < idleMin) {
+            return false; // still within idle window, no re-lock needed
+        }
+        // Explicitly show
+        showLockScreen('verify');
+        return true;
+    }
+
+    function markActivity() { localStorage.setItem(LOCK_IDLE_KEY, Date.now().toString()); }
+
+    function showLockScreen(mode) {
+        lockGridState.mode = mode;
+        lockGridState.sequence = [];
+        lockGridState.firstPattern = null;
+        lockGridState.drawing = false;
+        const overlay = document.getElementById('lock-overlay');
+        overlay.style.display = 'flex';
+        document.getElementById('lock-error').classList.add('hidden');
+        document.getElementById('lock-progress').classList.add('hidden');
+        if (mode === 'verify') {
+            document.getElementById('lock-title').textContent = '🔒 Mở khóa trường';
+            document.getElementById('lock-hint').textContent = 'Vẽ mật khẩu để vào trường';
+            document.getElementById('lock-set-controls').classList.add('hidden');
+        } else if (mode === 'set-first') {
+            document.getElementById('lock-title').textContent = '🔧 Đặt mật khẩu mới';
+            document.getElementById('lock-hint').textContent = 'Vẽ pattern nối ít nhất 4 điểm';
+            document.getElementById('lock-set-controls').classList.remove('hidden');
+        } else if (mode === 'set-confirm') {
+            document.getElementById('lock-title').textContent = '🔁 Vẽ lại để xác nhận';
+            document.getElementById('lock-hint').textContent = 'Vẽ lại pattern giống hệt lần trước';
+            document.getElementById('lock-set-controls').classList.remove('hidden');
+        }
+        renderLockDots();
+        bindLockHandlers();
+    }
+
+    function hideLockScreen() {
+        document.getElementById('lock-overlay').style.display = 'none';
+        lockGridState.sequence = [];
+        lockGridState.drawing = false;
+        markActivity();
+    }
+
+    function renderLockDots() {
+        const grid = document.getElementById('lock-grid');
+        // Remove old dots, keep SVG
+        grid.querySelectorAll('.lock-dot').forEach(d => d.remove());
+        // Positions in a 3x3, dot at the center of each cell
+        // Grid size = 280px, divided into 3 → each cell 93.33px
+        // Dot center positions: for i in 0..8 → col=i%3, row=floor(i/3); center at (col+0.5)*cell
+        const sz = 280;
+        const cell = sz / 3;
+        for (let i = 0; i < 9; i++) {
+            const col = i % 3, row = Math.floor(i / 3);
+            const cx = col * cell + cell / 2;
+            const cy = row * cell + cell / 2;
+            const dot = document.createElement('div');
+            dot.className = 'lock-dot';
+            dot.dataset.idx = i;
+            dot.style.left = (cx - 36) + 'px';
+            dot.style.top  = (cy - 36) + 'px';
+            grid.appendChild(dot);
+        }
+        updateLockSvg();
+    }
+
+    function updateLockSvg() {
+        const svg = document.getElementById('lock-svg');
+        if (!svg) return;
+        const sz = 280;
+        const cell = sz / 3;
+        const points = lockGridState.sequence.map(i => {
+            const col = i % 3, row = Math.floor(i / 3);
+            return [col * cell + cell / 2, row * cell + cell / 2];
+        });
+        // Draw polyline connecting the sequence + optional cursor extension
+        const polyPts = points.map(p => p.join(',')).join(' ');
+        svg.innerHTML = points.length ? `<polyline points="${polyPts}" fill="none" stroke="#f59e0b" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />` : '';
+        // Highlight dots
+        document.querySelectorAll('.lock-dot').forEach(d => d.classList.remove('active', 'error'));
+        lockGridState.sequence.forEach(i => {
+            const el = document.querySelector(`.lock-dot[data-idx="${i}"]`);
+            if (el) el.classList.add('active');
+        });
+    }
+
+    function showLockError() {
+        const overlay = document.getElementById('lock-overlay');
+        overlay.classList.add('lock-shake');
+        document.querySelectorAll('.lock-dot').forEach(d => d.classList.add('error'));
+        setTimeout(() => {
+            overlay.classList.remove('lock-shake');
+            lockGridState.sequence = [];
+            updateLockSvg();
+        }, 500);
+    }
+
+    function hitTestDot(x, y) {
+        const grid = document.getElementById('lock-grid');
+        const rect = grid.getBoundingClientRect();
+        const sz = 280;
+        const scale = rect.width / sz;
+        const cell = sz / 3;
+        const lx = (x - rect.left) / scale;
+        const ly = (y - rect.top) / scale;
+        for (let i = 0; i < 9; i++) {
+            const col = i % 3, row = Math.floor(i / 3);
+            const cx = col * cell + cell / 2;
+            const cy = row * cell + cell / 2;
+            const dx = lx - cx, dy = ly - cy;
+            if (dx * dx + dy * dy < 36 * 36) return i; // radius 36
+        }
+        return -1;
+    }
+
+    function bindLockHandlers() {
+        const grid = document.getElementById('lock-grid');
+        if (grid._bound) return;
+        grid._bound = true;
+
+        const start = (e) => {
+            e.preventDefault();
+            lockGridState.drawing = true;
+            lockGridState.sequence = [];
+            const p = e.touches ? e.touches[0] : e;
+            const idx = hitTestDot(p.clientX, p.clientY);
+            if (idx >= 0) lockGridState.sequence.push(idx);
+            updateLockSvg();
+        };
+        const move = (e) => {
+            if (!lockGridState.drawing) return;
+            e.preventDefault();
+            const p = e.touches ? e.touches[0] : e;
+            const idx = hitTestDot(p.clientX, p.clientY);
+            if (idx >= 0 && !lockGridState.sequence.includes(idx)) {
+                lockGridState.sequence.push(idx);
+                updateLockSvg();
+            }
+        };
+        const end = async (e) => {
+            if (!lockGridState.drawing) return;
+            lockGridState.drawing = false;
+            await handlePatternEntered();
+        };
+
+        grid.addEventListener('mousedown', start);
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', end);
+        grid.addEventListener('touchstart', start, { passive: false });
+        grid.addEventListener('touchmove', move, { passive: false });
+        grid.addEventListener('touchend', end);
+    }
+
+    async function handlePatternEntered() {
+        const seq = lockGridState.sequence.slice(); // snapshot
+        if (lockGridState.mode === 'verify') {
+            const h = await sha256(seq.join(','));
+            if (h === config.lock_pattern_hash) {
+                hideLockScreen();
+            } else {
+                document.getElementById('lock-error').classList.remove('hidden');
+                document.getElementById('lock-error').textContent = '❌ Sai mật khẩu, thử lại';
+                showLockError();
+            }
+        } else if (lockGridState.mode === 'set-first') {
+            if (seq.length < 4) {
+                document.getElementById('lock-error').classList.remove('hidden');
+                document.getElementById('lock-error').textContent = '❌ Cần nối ít nhất 4 điểm';
+                showLockError();
+                return;
+            }
+            // Store first pattern in module-scope var that survives mode switch
+            window._lockFirstPattern = seq;
+            showLockScreen('set-confirm');
+            document.getElementById('lock-progress').classList.remove('hidden');
+            document.getElementById('lock-progress').textContent = `✓ Lần 1 đã lưu (${seq.length} điểm). Vẽ lại y hệt để xác nhận.`;
+        } else if (lockGridState.mode === 'set-confirm') {
+            const first = window._lockFirstPattern;
+            if (!first || JSON.stringify(first) !== JSON.stringify(seq)) {
+                document.getElementById('lock-error').classList.remove('hidden');
+                document.getElementById('lock-error').textContent = '❌ Hai lần vẽ không giống nhau. Bắt đầu lại.';
+                showLockError();
+                setTimeout(() => showLockScreen('set-first'), 900);
+                return;
+            }
+            const h = await sha256(seq.join(','));
+            try {
+                await setDoc(docRef('config', 'settings'),
+                    { lock_pattern_hash: h, lock_enabled: true, updated_at: new Date().toISOString() },
+                    { merge: true });
+                window._lockFirstPattern = null;
+                hideLockScreen();
+                showModal('✓ Đã đặt mật khẩu', 'Pattern mới đã lưu. Lần sau mở app sẽ hỏi pattern này.', [{label:'OK', primary: true, fn: closeModal}]);
+            } catch(e) {
+                showModal('Lỗi', e.message, [{label:'OK', fn: closeModal}]);
+            }
+        }
+    }
+
+    window.cancelSetPattern = () => {
+        window._lockFirstPattern = null;
+        hideLockScreen();
+    };
+    window.resetSetPattern = () => {
+        lockGridState.sequence = [];
+        updateLockSvg();
+        document.getElementById('lock-error').classList.add('hidden');
+    };
+
+    window.startSetPattern = () => {
+        window._lockFirstPattern = null;
+        showLockScreen('set-first');
+    };
+
+    window.disableLockPattern = async () => {
+        if (!confirm('Tắt mật khẩu? Lần sau mở app sẽ không hỏi.')) return;
+        try {
+            await setDoc(docRef('config', 'settings'),
+                { lock_enabled: false, lock_pattern_hash: '', updated_at: new Date().toISOString() },
+                { merge: true });
+            showModal('Đã tắt', 'Màn hình khóa tắt rồi. Có thể bật lại bất cứ lúc nào.', [{label:'OK', fn: closeModal}]);
+        } catch(e) { showModal('Lỗi', e.message, [{label:'OK', fn: closeModal}]); }
+    };
+
+    window.lockNow = () => {
+        if (!config.lock_enabled || !config.lock_pattern_hash) {
+            showModal('Chưa đặt', 'Hãy đặt mật khẩu trước khi khóa.', [{label:'OK', fn: closeModal}]);
+            return;
+        }
+        showLockScreen('verify');
+    };
+
+    // Track activity → reset idle timer
+    ['click', 'keydown', 'touchstart', 'mousemove'].forEach(evt => {
+        window.addEventListener(evt, () => markActivity(), { passive: true });
+    });
+
+    // Periodic idle check for auto-lock
+    setInterval(() => {
+        if (!config.lock_enabled || !config.lock_pattern_hash) return;
+        if (document.getElementById('lock-overlay').style.display === 'flex') return; // already locked
+        const idleMin = config.lock_auto_minutes || 0;
+        if (idleMin <= 0) return;
+        const lastAct = parseInt(localStorage.getItem(LOCK_IDLE_KEY) || Date.now());
+        if ((Date.now() - lastAct) / 60000 >= idleMin) {
+            showLockScreen('verify');
+        }
+    }, 30 * 1000);
 
     // ═══════════════════════════════════════════════════════════════════════
     //  NOTIFICATIONS (morning 7-9h + evening 20-22h)
@@ -2130,6 +2487,30 @@ Trả lời trực tiếp, không mở đầu dài dòng.`;
                     </div>
                 </div>
 
+                <!-- Lock screen pattern -->
+                <div class="card">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="font-black text-gray-800">🔒 Màn hình khóa</h3>
+                        ${config.lock_pattern_hash ? '<span class="text-[10px] px-2 py-1 rounded-full bg-green-100 text-green-700">✓ Đã đặt</span>' : '<span class="text-[10px] px-2 py-1 rounded-full bg-gray-100 text-gray-600">Chưa đặt</span>'}
+                    </div>
+                    <p class="text-xs text-gray-600 mb-3">Yêu cầu vẽ pattern 9 điểm (kiểu Android) mỗi khi mở trường.</p>
+                    <div class="space-y-3">
+                        <label class="flex items-center gap-2">
+                            <input id="cfg-lock-enabled" type="checkbox" ${config.lock_enabled?'checked':''} class="w-4 h-4" ${!config.lock_pattern_hash?'disabled':''}>
+                            <span class="text-sm font-bold">Bật màn hình khóa khi vào trường</span>
+                        </label>
+                        <div>
+                            <label class="text-xs font-bold text-gray-600">Tự khóa lại sau khi không dùng (phút, 0 = chỉ khóa 1 lần đầu)</label>
+                            <input id="cfg-lock-idle" type="number" min="0" max="1440" value="${config.lock_auto_minutes || 0}" class="w-full mt-1 p-3 border border-gray-200 rounded-lg">
+                        </div>
+                        <div class="flex gap-2 flex-wrap">
+                            <button onclick="startSetPattern()" class="btn-primary text-xs">${config.lock_pattern_hash ? '🔁 Đổi mật khẩu' : '➕ Đặt mật khẩu lần đầu'}</button>
+                            ${config.lock_pattern_hash ? `<button onclick="lockNow()" class="btn-primary text-xs" style="background:#6b7280">🔒 Khóa ngay</button>` : ''}
+                            ${config.lock_pattern_hash ? `<button onclick="disableLockPattern()" class="px-3 py-2 text-xs font-bold text-red-500">🗑 Xóa mật khẩu</button>` : ''}
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Gemini API -->
                 <div class="card">
                     <h3 class="font-black text-gray-800 mb-3">🤖 Gemini AI</h3>
@@ -2302,6 +2683,8 @@ Trả lời trực tiếp, không mở đầu dài dòng.`;
             emailjs_template_id: document.getElementById('cfg-emailjs-template')?.value.trim() || '',
             emailjs_public_key: document.getElementById('cfg-emailjs-public')?.value.trim() || '',
             resend_api_key: document.getElementById('cfg-resend-key')?.value.trim() || '',
+            lock_enabled: document.getElementById('cfg-lock-enabled')?.checked || false,
+            lock_auto_minutes: parseInt(document.getElementById('cfg-lock-idle')?.value) || 0,
             updated_at: new Date().toISOString()
         };
         try {
